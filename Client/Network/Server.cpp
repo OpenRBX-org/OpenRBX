@@ -7,10 +7,7 @@
 #include "network/Players.h"
 #include "util/standardout.h"
 
-#include <BitStream.h>
 #include <G3D/format.h>
-#include <MessageIdentifiers.h>
-#include <RakPeer.h>
 #include <algorithm>
 #include <stdexcept>
 
@@ -46,8 +43,8 @@ static bool isReplicator(std::shared_ptr<Instance> instance)
 
 void Server::stop(int blockDuration)
 {
-	if (rakPeer->IsActive()) {
-		rakPeer->Shutdown(blockDuration);
+	if (transport->isActive()) {
+		transport->shutdown(blockDuration);
 	}
 
 	removeAllChildren();
@@ -59,31 +56,29 @@ Server::~Server() = default;
 
 void Server::start(int port, int threadSleepTime)
 {
-	SocketDescriptor d(port, "");
-	if (!rakPeer->Startup(32, threadSleepTime, &d, 1)) {
+	if (!transport->startup(32, threadSleepTime, static_cast<unsigned short>(port))) {
 		throw std::runtime_error("Failed to start network server");
 	}
 
 	outgoingPort = port;
 	StandardOut::singleton()->print(MESSAGE_INFO, "Starting network server on port %d", port);
 
-	const unsigned int numAddresses = rakPeer->GetNumberOfAddresses();
 	StandardOut::singleton()->print(MESSAGE_INFO, "IP addresses:");
-	for (unsigned int i = 0; i < numAddresses; ++i) {
-		StandardOut::singleton()->print(MESSAGE_INFO, "%s", rakPeer->GetLocalIP(i));
+	for (const std::string& address : transport->getLocalAddresses()) {
+		StandardOut::singleton()->print(MESSAGE_INFO, "%s", address.c_str());
 	}
 
 	updateNetworkSimulator();
 }
 
-Server::ClientProxy::ClientProxy(SystemAddress systemAddress, Server* server)
+Server::ClientProxy::ClientProxy(Address systemAddress, Server* server)
 	: Replicator(systemAddress, server->peerInterface()), server(server)
 {
 }
 
 void Server::ClientProxy::sendTop()
 {
-	RakNet::BitStream bitStream;
+	BitStream bitStream;
 	bitStream << (unsigned char) ID_SET_GLOBALS;
 
 	bitStream << Guid::getLocalScope().toString();
@@ -95,7 +90,7 @@ void Server::ClientProxy::sendTop()
 
 	writeProperties(topReplicationContainers[0], bitStream);
 
-	peer->Send(&bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, remotePlayerId, false);
+	peer->send(bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, remotePlayerId, false);
 }
 
 int Server::getClientCount()
@@ -107,18 +102,18 @@ int Server::getClientCount()
 	return 0;
 }
 
-PluginReceiveResult Server::ClientProxy::OnReceive(RakPeerInterface* peer, Packet* packet)
+PluginReceiveResult Server::ClientProxy::onReceive(Transport* peer, Packet* packet)
 {
-	const SystemAddress& systemAddress = packet->systemAddress;
+	const Address& systemAddress = packet->systemAddress;
 	if (systemAddress != remotePlayerId) {
-		return Replicator::OnReceive(peer, packet);
+		return Replicator::onReceive(peer, packet);
 	}
 
 	switch (packet->data[0]) {
 	case ID_REQUEST_CHARACTER:
 		try {
-			RakNet::BitStream inBitstream(packet->data, packet->length, false);
-			inBitstream.IgnoreBits(8);
+			BitStream inBitstream(packet->data.data(), packet->data.size());
+			inBitstream.ignoreBits(8);
 
 			Instance* instance;
 			Guid::Data id;
@@ -129,7 +124,7 @@ PluginReceiveResult Server::ClientProxy::OnReceive(RakPeerInterface* peer, Packe
 						"Received remotePlayer %s from %s",
 						this,
 						id.readableString(4).c_str(),
-						systemAddress.ToString()
+						systemAddress.toString().c_str()
 					);
 				}
 
@@ -146,7 +141,7 @@ PluginReceiveResult Server::ClientProxy::OnReceive(RakPeerInterface* peer, Packe
 					G3D::format(
 						"Couldn't resolve remotePlayer %s from %s",
 						id.readableString(4).c_str(),
-						systemAddress.ToString()
+						systemAddress.toString().c_str()
 					)
 				);
 			}
@@ -159,7 +154,7 @@ PluginReceiveResult Server::ClientProxy::OnReceive(RakPeerInterface* peer, Packe
 		return RR_STOP_PROCESSING_AND_DEALLOCATE;
 
 	default:
-		return Replicator::OnReceive(peer, packet);
+		return Replicator::onReceive(peer, packet);
 	}
 }
 
@@ -189,15 +184,15 @@ Server::Server() : outgoingPort(0)
 {
 	setName(sServer);
 
-	rakPeer->SetMaximumIncomingConnections(32);
-	rakPeer->SetIncomingPassword(API::version.c_str(), API::version.size());
+	transport->setMaximumIncomingConnections(32);
+	transport->setIncomingPassword(API::version);
 
 	updateLogger();
 }
 
-PluginReceiveResult Server::OnReceive(RakPeerInterface* peer, Packet* packet)
+PluginReceiveResult Server::onReceive(Transport* peer, Packet* packet)
 {
-	PluginReceiveResult result = Peer::OnReceive(peer, packet);
+	PluginReceiveResult result = Peer::onReceive(peer, packet);
 	if (result != RR_CONTINUE_PROCESSING) {
 		return result;
 	}
@@ -205,13 +200,15 @@ PluginReceiveResult Server::OnReceive(RakPeerInterface* peer, Packet* packet)
 	switch (packet->data[0]) {
 	case ID_NEW_INCOMING_CONNECTION:
 		try {
-			StandardOut::singleton()->print(MESSAGE_INFO, "New connection from %s\n", packet->systemAddress.ToString());
+			StandardOut::singleton()->print(
+				MESSAGE_INFO, "New connection from %s\n", packet->systemAddress.toString().c_str()
+			);
 
 			std::shared_ptr<ClientProxy> proxy = Creatable<Instance>::create<ClientProxy>(packet->systemAddress, this);
 			proxy->setParent(this);
 			proxy->sendTop();
 
-			event_IncommingConnection.fire(this, packet->systemAddress.ToString(), proxy);
+			event_IncommingConnection.fire(this, packet->systemAddress.toString(), proxy);
 		}
 		catch (std::exception& e) {
 			StandardOut::singleton()->print(

@@ -6,7 +6,6 @@
 #include "util/Events.h"
 #include "v8tree/Service.h"
 
-#include <RakNetTypes.h>
 #include <string>
 
 namespace RBX {
@@ -21,7 +20,7 @@ class Client : public DescribedCreatable<Client, Peer, sClient>,
 			   public Service,
 			   public Listener<ServiceProvider, Closing>
 {
-	SystemAddress serverId;
+	Address serverId;
 
 public:
 	Client();
@@ -34,7 +33,7 @@ public:
 	void connect(std::string server, int serverPort, int clientPort, int threadSleepTime);
 	void disconnect(int blockDuration);
 
-	PluginReceiveResult OnReceive(RakPeerInterface* peer, Packet* packet) override;
+	PluginReceiveResult onReceive(Transport* peer, Packet* packet) override;
 
 	XmlElement* write() override { return nullptr; }
 

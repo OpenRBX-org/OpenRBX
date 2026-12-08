@@ -15,14 +15,14 @@
 #include <queue>
 #include <string>
 
-class RakPeerInterface;
-struct Packet;
-
 namespace RBX {
 
 class ModelInstance;
 
 namespace Network {
+
+class Transport;
+struct Packet;
 
 extern char sPlayers[];
 
@@ -83,7 +83,7 @@ class Players : public DescribedNonCreatable<Players, Instance, sPlayers>,
 	std::unique_ptr<Plugin> plugin;
 	CopyOnWrite<std::vector<std::shared_ptr<Instance>>> players;
 	std::shared_ptr<Player> localPlayer;
-	RakPeerInterface* peer;
+	Transport* peer;
 	int maxPlayers;
 
 	void onEvent(const Player* source, CharacterAdded event) override;
@@ -118,8 +118,8 @@ public:
 
 	void setAbuseReportUrl(std::string value);
 
-	bool OnReceive(RakPeerInterface* peer, Packet* packet);
-	void setConnection(RakPeerInterface* peer);
+	bool onReceive(Transport* peer, Packet* packet);
+	void setConnection(Transport* peer);
 
 	std::shared_ptr<Instance> playerFromCharacter(std::shared_ptr<Instance> character);
 	std::shared_ptr<Instance> getPlayerByID(int userID);

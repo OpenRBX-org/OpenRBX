@@ -1,14 +1,12 @@
 #include "network/Client.h"
 
+#include "PacketIds.h"
 #include "network/API.h"
 #include "network/Player.h"
 #include "network/Players.h"
 #include "util/RunStateOwner.h"
 #include "util/standardout.h"
 
-#include <MessageIdentifiers.h>
-#include <PacketLogger.h>
-#include <RakPeer.h>
 #include <stdexcept>
 
 namespace RBX::Network {
@@ -43,8 +41,8 @@ void Client::disconnect(int blockDuration)
 {
 	removeAllChildren();
 
-	rakPeer->CloseConnection(serverId, true);
-	rakPeer->Shutdown(blockDuration);
+	transport->closeConnection(serverId);
+	transport->shutdown(blockDuration);
 }
 
 void Client::onEvent(const ServiceProvider* source, Closing event)
@@ -52,33 +50,18 @@ void Client::onEvent(const ServiceProvider* source, Closing event)
 	disconnect(3000);
 }
 
-} // namespace RBX::Network
-
-class Exposer : protected PacketLogger
-{
-public:
-	static const char* IDTOString(int id)
-	{
-		Exposer exposer;
-		return exposer.PacketLogger::IDTOString(id);
-	}
-};
-
-namespace RBX::Network {
-
 Client::~Client()
 {
-	rakPeer->CloseConnection(serverId, true);
+	transport->closeConnection(serverId);
 }
 
 void Client::connect(std::string server, int serverPort, int clientPort, int threadSleepTime)
 {
-	SocketDescriptor d(clientPort, "");
-	if (!rakPeer->Startup(1, threadSleepTime, &d, 1)) {
+	if (!transport->startup(1, threadSleepTime, static_cast<unsigned short>(clientPort))) {
 		throw std::runtime_error("Failed to start network client");
 	}
 
-	if (!rakPeer->Connect(server.c_str(), serverPort, API::version.c_str(), API::version.size())) {
+	if (!transport->connect(server.c_str(), static_cast<unsigned short>(serverPort), API::version)) {
 		throw std::runtime_error("Failed to connect to server");
 	}
 
@@ -113,7 +96,7 @@ void Client::onServiceProvider(const ServiceProvider* oldProvider, const Service
 
 	if (newProvider) {
 		Players* players = newProvider->create<Players>();
-		players->setConnection(rakPeer.get());
+		players->setConnection(transport.get());
 
 		RunService* runService = newProvider->find<RunService>();
 		if (runService) {
@@ -130,26 +113,28 @@ Client::Client()
 	updateLogger();
 }
 
-PluginReceiveResult Client::OnReceive(RakPeerInterface* peer, Packet* packet)
+PluginReceiveResult Client::onReceive(Transport* peer, Packet* packet)
 {
-	PluginReceiveResult result = Peer::OnReceive(peer, packet);
+	PluginReceiveResult result = Peer::onReceive(peer, packet);
 	if (result != RR_CONTINUE_PROCESSING) {
 		return result;
 	}
 
-	const SystemAddress& systemAddress = packet->systemAddress;
+	const Address& systemAddress = packet->systemAddress;
 
 	switch (packet->data[0]) {
 	case ID_CONNECTION_REQUEST_ACCEPTED:
 		try {
-			StandardOut::singleton()->print(MESSAGE_INFO, "Connection accepted from %s\n", systemAddress.ToString());
+			StandardOut::singleton()->print(
+				MESSAGE_INFO, "Connection accepted from %s\n", systemAddress.toString().c_str()
+			);
 
 			serverId = systemAddress;
 
-			std::shared_ptr<Replicator> proxy = Creatable<Instance>::create<Replicator>(systemAddress, rakPeer.get());
+			std::shared_ptr<Replicator> proxy = Creatable<Instance>::create<Replicator>(systemAddress, transport.get());
 			proxy->setParent(this);
 
-			event_ConnectionAccepted.fire(this, systemAddress.ToString(), proxy);
+			event_ConnectionAccepted.fire(this, systemAddress.toString(), proxy);
 		}
 		catch (std::exception& e) {
 			StandardOut::singleton()->print(
@@ -160,16 +145,15 @@ PluginReceiveResult Client::OnReceive(RakPeerInterface* peer, Packet* packet)
 
 	case ID_CONNECTION_ATTEMPT_FAILED:
 	case ID_NO_FREE_INCOMING_CONNECTIONS:
-	case ID_CONNECTION_BANNED:
 		try {
 			StandardOut::singleton()->print(
 				MESSAGE_ERROR,
 				"Failed to connect to %s. %s\n",
-				systemAddress.ToString(),
-				Exposer::IDTOString(packet->data[0])
+				systemAddress.toString().c_str(),
+				messageIdToString(packet->data[0])
 			);
 
-			event_ConnectionFailed.fire(this, systemAddress.ToString(), packet->data[0]);
+			event_ConnectionFailed.fire(this, systemAddress.toString(), packet->data[0]);
 		}
 		catch (std::exception& e) {
 			StandardOut::singleton()->print(
@@ -180,10 +164,10 @@ PluginReceiveResult Client::OnReceive(RakPeerInterface* peer, Packet* packet)
 
 	case ID_INVALID_PASSWORD:
 		try {
-			StandardOut::singleton()->print(MESSAGE_ERROR, "Invalid version from %s", systemAddress.ToString());
+			StandardOut::singleton()->print(MESSAGE_ERROR, "Invalid version from %s", systemAddress.toString().c_str());
 
-			event_ConnectionFailed.fire(this, systemAddress.ToString(), packet->data[0]);
-			event_ConnectionRejected.fire(this, systemAddress.ToString());
+			event_ConnectionFailed.fire(this, systemAddress.toString(), packet->data[0]);
+			event_ConnectionRejected.fire(this, systemAddress.toString());
 		}
 		catch (std::exception& e) {
 			StandardOut::singleton()->print(
@@ -194,7 +178,7 @@ PluginReceiveResult Client::OnReceive(RakPeerInterface* peer, Packet* packet)
 
 	case ID_DISCONNECTION_NOTIFICATION:
 	case ID_CONNECTION_LOST:
-		serverId = UNASSIGNED_SYSTEM_ADDRESS;
+		serverId = Address();
 		break;
 	}
 

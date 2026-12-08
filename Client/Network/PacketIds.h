@@ -1,7 +1,7 @@
 #ifndef NETWORK_PACKETIDS_H
 #define NETWORK_PACKETIDS_H
 
-#include <MessageIdentifiers.h>
+#include "network/Transport.h"
 
 namespace RBX::Network {
 

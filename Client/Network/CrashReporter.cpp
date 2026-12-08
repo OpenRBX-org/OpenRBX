@@ -1,10 +1,10 @@
 #include "network/CrashReporter.h"
 
-#include "FileOperations.h"
-
 #include <cstdio>
 #include <cstring>
 #include <dbghelp.h>
+#include <filesystem>
+#include <system_error>
 
 CrashReporter* CrashReporter::singleton;
 
@@ -26,8 +26,17 @@ LONG CrashReporter::ProcessException(_EXCEPTION_POINTERS* ExceptionInfo)
 
 	if (controls.actionToTake & AOC_WRITE_TO_DISK) {
 		strcpy(dumpFilepath, controls.pathToMinidump);
-		WriteFileWithDirectories(dumpFilepath, nullptr, 0);
-		AddSlash(dumpFilepath);
+		std::error_code error;
+		std::filesystem::create_directories(dumpFilepath, error);
+		size_t pathLength = strlen(dumpFilepath);
+		if (pathLength != 0) {
+			if (dumpFilepath[pathLength - 1] == '\\') {
+				dumpFilepath[pathLength - 1] = '/';
+			}
+			else if (dumpFilepath[pathLength - 1] != '/') {
+				strcat(dumpFilepath, "/");
+			}
+		}
 
 		strcpy(dumpFilename, appDescriptor);
 		unsigned int length = strlen(appDescriptor);

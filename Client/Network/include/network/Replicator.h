@@ -2,6 +2,7 @@
 #define NETWORK_REPLICATOR_H
 
 #include "network/Streaming.h"
+#include "network/Transport.h"
 #include "reflection/reflection.h"
 #include "util/Events.h"
 #include "util/RunStateOwner.h"
@@ -9,23 +10,12 @@
 #include "v8tree/Instance.h"
 #include "v8world/Mechanism.h"
 
-#include <PluginInterface.h>
-#include <RakNetTypes.h>
 #include <list>
 #include <map>
 #include <memory>
 #include <queue>
 #include <set>
 #include <vector>
-
-class PacketLogger;
-class RakPeer;
-class RakPeerInterface;
-struct Packet;
-
-namespace RakNet {
-class BitStream;
-}
 
 namespace RBX {
 
@@ -77,7 +67,7 @@ public:
 	static Reflection::SignalDesc<Marker, void(float)> event_Progress;
 };
 
-class Replicator : public DescribedNonCreatable<Replicator, IdSerializer, sReplicator>, public PluginInterface
+class Replicator : public DescribedNonCreatable<Replicator, IdSerializer, sReplicator>, public TransportPlugin
 {
 	enum ValueType
 	{
@@ -167,10 +157,10 @@ private:
 
 public:
 	bool disconnected;
-	RakPeerInterface* peer;
-	const SystemAddress remotePlayerId;
+	Transport* peer;
+	const Address remotePlayerId;
 
-	Replicator(SystemAddress remotePlayerId, RakPeerInterface* peer);
+	Replicator(Address remotePlayerId, Transport* peer);
 	~Replicator() override;
 
 	std::shared_ptr<Instance> getPlayer();
@@ -178,8 +168,8 @@ public:
 	static Reflection::BoundProp<int, 1> prop_maxDataModelSendBuffer;
 	static Reflection::SignalDesc<Replicator, void(std::string, bool)> event_Disconnection;
 
-	void Update(RakPeerInterface* peer) override;
-	PluginReceiveResult OnReceive(RakPeerInterface* peer, Packet* packet) override;
+	void update(Transport* peer) override;
+	PluginReceiveResult onReceive(Transport* peer, Packet* packet) override;
 
 	const Name& getClassName() const override { return Name::getNullName(); }
 
@@ -203,8 +193,8 @@ protected:
 	virtual bool wantReplicate(const Instance* source) const;
 	virtual void onSentMarker(long id);
 
-	void readProperties(RakNet::BitStream& inBitstream, Instance* instance);
-	void writeProperties(Instance* instance, RakNet::BitStream& outBitStream);
+	void readProperties(BitStream& inBitstream, Instance* instance);
+	void writeProperties(Instance* instance, BitStream& outBitStream);
 
 private:
 	virtual bool remoteDeleteOnDisconnect(const Instance* instance) const;
@@ -218,36 +208,36 @@ private:
 	bool isReplicationContainer(const Instance* instance) const;
 	bool sendItems();
 	bool sendPhysicsPacket();
-	void sendPhysicsData(RakNet::BitStream& bitStream, const Assembly& assembly);
-	void sendPhysicsData(RakNet::BitStream& bitStream, const Mechanism& mechanism);
+	void sendPhysicsData(BitStream& bitStream, const Assembly& assembly);
+	void sendPhysicsData(BitStream& bitStream, const Mechanism& mechanism);
 	void createStatsItems(Stats::StatsService* stats);
-	void serializeValue(const Reflection::ConstProperty& property, bool includeLength, RakNet::BitStream& outBitStream);
-	void deserializeValue(RakNet::BitStream& inBitstream, Reflection::Property& property);
-	void skipValue(RakNet::BitStream& inBitStream, ValueType type);
+	void serializeValue(const Reflection::ConstProperty& property, bool includeLength, BitStream& outBitStream);
+	void deserializeValue(BitStream& inBitstream, Reflection::Property& property);
+	void skipValue(BitStream& inBitStream, ValueType type);
 	void receiveData(Packet* packet);
-	void readInstanceNew(RakNet::BitStream& inBitstream);
-	void readInstanceDelete(RakNet::BitStream& inBitstream);
-	void readChangedProperty(RakNet::BitStream& inBitstream);
-	void readMarker(RakNet::BitStream& inBitstream);
+	void readInstanceNew(BitStream& inBitstream);
+	void readInstanceDelete(BitStream& inBitstream);
+	void readChangedProperty(BitStream& inBitstream);
+	void readMarker(BitStream& inBitstream);
 	SharedStringDictionary& getSharedDictionary(const Reflection::PropertyDescriptor& descriptor);
 	PluginReceiveResult OnReceive_ID_TIMESTAMP(Packet* packet);
 
 	virtual bool canSendItems();
 
-	static void writeValueType(bool includeLength, ValueType vt, RakNet::BitStream& outBitStream);
+	static void writeValueType(bool includeLength, ValueType vt, BitStream& outBitStream);
 
 public:
 };
 
 class Peer : public Reflection::Described<Peer, sPeer, Instance>,
-			 public PluginInterface,
+			 public TransportPlugin,
 			 public Listener<RunService, Heartbeat>
 {
-	std::unique_ptr<PacketLogger> logger;
+	std::unique_ptr<TransportPlugin> logger;
 	std::unique_ptr<Profiling::ThreadProfiler> profilePacketsThread;
 
 protected:
-	const std::unique_ptr<RakPeer> rakPeer;
+	const std::unique_ptr<Transport> transport;
 
 	Peer();
 	~Peer() override;
@@ -257,13 +247,13 @@ protected:
 		return dynamic_cast<const Replicator*>(instance) != nullptr;
 	}
 
-	RakPeerInterface* peerInterface();
+	Transport* peerInterface();
 
 	void updateLogger();
 	void updateNetworkSimulator();
 
 	void onEvent(const RunService* source, Heartbeat event) override;
-	void Update(RakPeerInterface* peer) override;
+	void update(Transport* peer) override;
 	void onServiceProvider(const ServiceProvider* oldProvider, const ServiceProvider* newProvider) override;
 
 public:

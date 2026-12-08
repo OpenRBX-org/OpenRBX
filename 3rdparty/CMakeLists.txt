@@ -139,6 +139,9 @@ add_library(stb_vorbis STATIC stb/stb_vorbis.c)
 target_include_directories(stb_vorbis PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/stb")
 target_compile_definitions(stb_vorbis PUBLIC STB_VORBIS_NO_STDIO STB_VORBIS_NO_PUSHDATA_API)
 
+add_subdirectory(enet EXCLUDE_FROM_ALL)
+target_include_directories(enet PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/enet/include")
+
 if (MSVC)
   set(CMAKE_CXX_FLAGS "/nologo")
   set(CMAKE_C_FLAGS "/nologo")

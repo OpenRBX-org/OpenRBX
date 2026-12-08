@@ -9,7 +9,6 @@
 
 3rdparty/** -text
 Client/App/lua-5.1.1/** -text
-Client/Network/raknet30/** -text
 Client/fmod/** -text
 Client/Rendering/g3d/** -text
 Client/Rendering/Mesa-6.5/** -text

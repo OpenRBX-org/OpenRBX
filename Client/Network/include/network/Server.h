@@ -5,7 +5,6 @@
 #include "reflection/signal.h"
 #include "v8tree/Service.h"
 
-#include <RakNetTypes.h>
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -34,11 +33,11 @@ class Server : public DescribedCreatable<Server, Peer, sServer>, public Service
 		Server* server;
 
 	public:
-		ClientProxy(SystemAddress systemAddress, Server* server);
+		ClientProxy(Address systemAddress, Server* server);
 		~ClientProxy() override;
 
 		void sendTop();
-		PluginReceiveResult OnReceive(RakPeerInterface* peer, Packet* packet) override;
+		PluginReceiveResult onReceive(Transport* peer, Packet* packet) override;
 
 	protected:
 		Player* findTargetPlayer() override { return remotePlayer.get(); }
@@ -70,7 +69,7 @@ public:
 
 	XmlElement* write() override { return nullptr; }
 
-	PluginReceiveResult OnReceive(RakPeerInterface* peer, Packet* packet) override;
+	PluginReceiveResult onReceive(Transport* peer, Packet* packet) override;
 
 protected:
 	void onServiceProvider(const ServiceProvider* oldProvider, const ServiceProvider* newProvider) override;

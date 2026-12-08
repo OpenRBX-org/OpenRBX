@@ -4,43 +4,42 @@
 #include "util/Quaternion.h"
 #include "v8tree/Instance.h"
 
-#include <StringCompressor.h>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace RBX::Network {
 
 const float brickEpsilon = 0.0005f;
 
-void serializeEnum(const Reflection::ConstProperty& property, RakNet::BitStream& bitStream)
+void serializeEnum(const Reflection::ConstProperty& property, BitStream& bitStream)
 {
 	const Reflection::EnumPropertyDescriptor& descriptor =
 		static_cast<const Reflection::EnumPropertyDescriptor&>(property.getDescriptor());
 	unsigned int value = descriptor.getIndexValue(property.getInstance());
 
-	bitStream.WriteBits(reinterpret_cast<unsigned char*>(&value), descriptor.enumDescriptor.getEnumCountMSB() + 1);
+	bitStream.writeBits(value, descriptor.enumDescriptor.getEnumCountMSB() + 1);
 }
 
-void deserializeEnum(Reflection::Property& property, RakNet::BitStream& bitStream)
+void deserializeEnum(Reflection::Property& property, BitStream& bitStream)
 {
 	const Reflection::EnumPropertyDescriptor& descriptor =
 		static_cast<const Reflection::EnumPropertyDescriptor&>(property.getDescriptor());
-	unsigned int value = 0;
-	bitStream.ReadBits(reinterpret_cast<unsigned char*>(&value), descriptor.enumDescriptor.getEnumCountMSB() + 1);
+	unsigned int value = static_cast<unsigned int>(bitStream.readBits(descriptor.enumDescriptor.getEnumCountMSB() + 1));
 
 	descriptor.setIndexValue(property.getInstance(), value);
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, bool value)
+BitStream& operator<<(BitStream& stream, bool value)
 {
-	stream.Write(value);
+	stream.write(value);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <bool>(RakNet::BitStream& stream, bool& value)
+BitStream& operator>> <bool>(BitStream& stream, bool& value)
 {
-	stream.Read(value);
+	stream.read(value);
 	return stream;
 }
 
@@ -87,95 +86,101 @@ static bool isBrickLocation(const G3D::Vector3& v, short& x, unsigned short& y, 
 	return brickEq(y, dy) ? true : false;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, int value)
+BitStream& operator<<(BitStream& stream, int value)
 {
-	stream.Write(value);
+	stream.write(value);
 	return stream;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, unsigned int value)
+BitStream& operator<<(BitStream& stream, unsigned int value)
 {
-	stream.Write(value);
-	return stream;
-}
-
-template <>
-RakNet::BitStream& operator>> <int>(RakNet::BitStream& stream, int& value)
-{
-	stream.Read(value);
+	stream.write(value);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <unsigned int>(RakNet::BitStream& stream, unsigned int& value)
+BitStream& operator>> <int>(BitStream& stream, int& value)
 {
-	stream.Read(value);
-	return stream;
-}
-
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, unsigned char value)
-{
-	stream.Write(value);
+	stream.read(value);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <unsigned char>(RakNet::BitStream& stream, unsigned char& value)
+BitStream& operator>> <unsigned int>(BitStream& stream, unsigned int& value)
 {
-	stream.Read(value);
+	stream.read(value);
 	return stream;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, float value)
+BitStream& operator<<(BitStream& stream, unsigned char value)
 {
-	stream.Write(value);
-	return stream;
-}
-
-template <>
-RakNet::BitStream& operator>> <float>(RakNet::BitStream& stream, float& value)
-{
-	stream.Read(value);
-	return stream;
-}
-
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, double value)
-{
-	stream.Write(value);
+	stream.write(value);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <double>(RakNet::BitStream& stream, double& value)
+BitStream& operator>> <unsigned char>(BitStream& stream, unsigned char& value)
 {
-	stream.Read(value);
+	stream.read(value);
 	return stream;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, const std::string& value)
+BitStream& operator<<(BitStream& stream, float value)
 {
-	stream.Write(static_cast<int>(value.size()));
-
-	stringCompressor->EncodeString(value.c_str(), value.size() + 1, &stream);
+	stream.write(value);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <std::string>(RakNet::BitStream& stream, std::string& value)
+BitStream& operator>> <float>(BitStream& stream, float& value)
+{
+	stream.read(value);
+	return stream;
+}
+
+BitStream& operator<<(BitStream& stream, double value)
+{
+	stream.write(value);
+	return stream;
+}
+
+template <>
+BitStream& operator>> <double>(BitStream& stream, double& value)
+{
+	stream.read(value);
+	return stream;
+}
+
+BitStream& operator<<(BitStream& stream, const std::string& value)
+{
+	stream.write(static_cast<int>(value.size()));
+
+	for (char c : value) {
+		stream.write(static_cast<unsigned char>(c));
+	}
+	return stream;
+}
+
+template <>
+BitStream& operator>> <std::string>(BitStream& stream, std::string& value)
 {
 	int size;
 
-	stream.Read(size);
+	stream.read(size);
 
-	char* buffer = new char[size + 1];
-	stringCompressor->DecodeString(buffer, size + 1, &stream);
-	value = buffer;
-	delete[] buffer;
+	if (size < 0 || size > (stream.getNumberOfBitsUsed() - stream.getReadOffset()) / 8) {
+		throw std::runtime_error("Invalid string length in packet");
+	}
+
+	value.resize(size);
+	for (char& c : value) {
+		c = static_cast<char>(stream.readBits(8));
+	}
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <ContentId>(RakNet::BitStream& stream, ContentId& value)
+BitStream& operator>> <ContentId>(BitStream& stream, ContentId& value)
 {
 	std::string text;
 	stream >> text;
@@ -183,7 +188,7 @@ RakNet::BitStream& operator>> <ContentId>(RakNet::BitStream& stream, ContentId& 
 	return stream;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::Color3& value)
+BitStream& operator<<(BitStream& stream, const G3D::Color3& value)
 {
 	stream << value.r;
 	stream << value.g;
@@ -192,7 +197,7 @@ RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::Color3& valu
 	return stream;
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::Vector3& value)
+BitStream& operator<<(BitStream& stream, const G3D::Vector3& value)
 {
 	stream << value.x;
 	stream << value.y;
@@ -201,39 +206,35 @@ RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::Vector3& val
 	return stream;
 }
 
-void writeBrickVector(RakNet::BitStream& stream, const G3D::Vector3& value)
+void writeBrickVector(BitStream& stream, const G3D::Vector3& value)
 {
 	short x;
 	unsigned short y;
 	short z;
 
 	if (isBrickLocation(value, x, y, z)) {
-		stream.Write1();
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&x), 11);
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&y), 11);
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&z), 11);
+		stream.write1();
+		stream.writeBits(x, 11);
+		stream.writeBits(y, 11);
+		stream.writeBits(z, 11);
 	}
 	else {
-		stream.Write0();
+		stream.write0();
 		stream << value.x;
 		stream << value.y;
 		stream << value.z;
 	}
 }
 
-void readBrickVector(RakNet::BitStream& stream, G3D::Vector3& value)
+void readBrickVector(BitStream& stream, G3D::Vector3& value)
 {
 	bool isBrickLocation;
 	stream >> isBrickLocation;
 
 	if (isBrickLocation) {
-		int x = 0;
-		int y = 0;
-		int z = 0;
-
-		stream.ReadBits(reinterpret_cast<unsigned char*>(&x), 11);
-		stream.ReadBits(reinterpret_cast<unsigned char*>(&y), 11);
-		stream.ReadBits(reinterpret_cast<unsigned char*>(&z), 11);
+		int x = static_cast<int>(stream.readBits(11));
+		int y = static_cast<int>(stream.readBits(11));
+		int z = static_cast<int>(stream.readBits(11));
 
 		if (x & 0x400) {
 			x |= 0xfffffc00;
@@ -254,7 +255,7 @@ void readBrickVector(RakNet::BitStream& stream, G3D::Vector3& value)
 }
 
 template <>
-RakNet::BitStream& operator>> <G3D::Color3>(RakNet::BitStream& stream, G3D::Color3& value)
+BitStream& operator>> <G3D::Color3>(BitStream& stream, G3D::Color3& value)
 {
 	stream >> value.r;
 	stream >> value.g;
@@ -275,7 +276,7 @@ void rationalize(G3D::CoordinateFrame& value)
 	}
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::CoordinateFrame& cf)
+BitStream& operator<<(BitStream& stream, const G3D::CoordinateFrame& cf)
 {
 	G3D::CoordinateFrame value = cf;
 	rationalize(value);
@@ -287,18 +288,18 @@ RakNet::BitStream& operator<<(RakNet::BitStream& stream, const G3D::CoordinateFr
 
 	if (isAxisAligned) {
 		int orientId = Math::getOrientId(value.rotation);
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&orientId), 6);
+		stream.writeBits(orientId, 6);
 	}
 	else {
 		Quaternion q(value.rotation);
-		stream.WriteNormQuat(q.w, q.x, q.y, q.z);
+		stream.writeNormQuat(q.w, q.x, q.y, q.z);
 	}
 
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <G3D::CoordinateFrame>(RakNet::BitStream& stream, G3D::CoordinateFrame& value)
+BitStream& operator>> <G3D::CoordinateFrame>(BitStream& stream, G3D::CoordinateFrame& value)
 {
 	readBrickVector(stream, value.translation);
 
@@ -306,13 +307,12 @@ RakNet::BitStream& operator>> <G3D::CoordinateFrame>(RakNet::BitStream& stream, 
 	stream >> isAxisAligned;
 
 	if (isAxisAligned) {
-		int orientId = 0;
-		stream.ReadBits(reinterpret_cast<unsigned char*>(&orientId), 6);
+		int orientId = static_cast<int>(stream.readBits(6));
 		Math::idToMatrix3(orientId, value.rotation);
 	}
 	else {
 		Quaternion q(0.0f, 0.0f, 0.0f, 1.0f);
-		stream.ReadNormQuat(q.w, q.x, q.y, q.z);
+		stream.readNormQuat(q.w, q.x, q.y, q.z);
 		q.toRotationMatrix(value.rotation);
 		Math::orthonormalizeIfNecessary(value.rotation);
 	}
@@ -321,7 +321,7 @@ RakNet::BitStream& operator>> <G3D::CoordinateFrame>(RakNet::BitStream& stream, 
 }
 
 template <>
-RakNet::BitStream& operator>> <G3D::Vector3>(RakNet::BitStream& stream, G3D::Vector3& value)
+BitStream& operator>> <G3D::Vector3>(BitStream& stream, G3D::Vector3& value)
 {
 	stream >> value.x;
 	stream >> value.y;
@@ -331,13 +331,13 @@ RakNet::BitStream& operator>> <G3D::Vector3>(RakNet::BitStream& stream, G3D::Vec
 }
 
 template <>
-void serialize<ContentId>(const Reflection::ConstProperty& property, RakNet::BitStream& bitStream)
+void serialize<ContentId>(const Reflection::ConstProperty& property, BitStream& bitStream)
 {
 	bitStream << property.getStringValue();
 }
 
 template <>
-void deserialize<ContentId>(Reflection::Property& property, RakNet::BitStream& bitStream)
+void deserialize<ContentId>(Reflection::Property& property, BitStream& bitStream)
 {
 	std::string value;
 	bitStream >> value;
@@ -349,37 +349,36 @@ void IdSerializer::setRefValue(WaitItem& wi, Instance* instance)
 	wi.desc->setRefValue(wi.instance.get(), instance);
 }
 
-RakNet::BitStream& operator<<(RakNet::BitStream& stream, BrickColor value)
+BitStream& operator<<(BitStream& stream, BrickColor value)
 {
 	unsigned int i = value.getClosestPaletteIndex();
-	stream.WriteBits(reinterpret_cast<unsigned char*>(&i), 5);
+	stream.writeBits(i, 5);
 	return stream;
 }
 
 template <>
-RakNet::BitStream& operator>> <BrickColor>(RakNet::BitStream& stream, BrickColor& value)
+BitStream& operator>> <BrickColor>(BitStream& stream, BrickColor& value)
 {
-	unsigned int i = 0;
-	stream.ReadBits(reinterpret_cast<unsigned char*>(&i), 5);
+	unsigned int i = static_cast<unsigned int>(stream.readBits(5));
 	value = BrickColor::colorPalette()[i];
 	return stream;
 }
 
 template <>
-void serialize<BrickColor>(const Reflection::ConstProperty& property, RakNet::BitStream& bitStream)
+void serialize<BrickColor>(const Reflection::ConstProperty& property, BitStream& bitStream)
 {
 	bitStream << property.getValue<BrickColor>();
 }
 
 template <>
-void deserialize<BrickColor>(Reflection::Property& property, RakNet::BitStream& bitStream)
+void deserialize<BrickColor>(Reflection::Property& property, BitStream& bitStream)
 {
 	BrickColor c;
 	bitStream >> c;
 	property.setValue(c);
 }
 
-bool StringSender::trySend(RakNet::BitStream& stream, const std::string& value)
+bool StringSender::trySend(BitStream& stream, const std::string& value)
 {
 	if (value == "") {
 		stream << (unsigned char) 0;
@@ -395,7 +394,7 @@ bool StringSender::trySend(RakNet::BitStream& stream, const std::string& value)
 	return true;
 }
 
-void StringReceiver::receive(RakNet::BitStream& stream, std::string& value)
+void StringReceiver::receive(BitStream& stream, std::string& value)
 {
 	unsigned char id;
 	stream >> id;
@@ -412,20 +411,19 @@ void StringReceiver::receive(RakNet::BitStream& stream, std::string& value)
 	}
 }
 
-void IdSerializer::deserializeId(RakNet::BitStream& stream, Guid::Data& id)
+void IdSerializer::deserializeId(BitStream& stream, Guid::Data& id)
 {
 	scopeNames.receive(stream, id.scope);
 
 	if (id.scope != &Name::getNullName()) {
-		id.index = 0;
-		stream.ReadBits(reinterpret_cast<unsigned char*>(&id.index), 24);
+		id.index = static_cast<int>(stream.readBits(24));
 	}
 	else {
 		id.index = 0;
 	}
 }
 
-void StringSender::send(RakNet::BitStream& stream, const std::string& value)
+void StringSender::send(BitStream& stream, const std::string& value)
 {
 	if (value == "") {
 		stream << (unsigned char) 0;
@@ -449,7 +447,7 @@ void StringSender::send(RakNet::BitStream& stream, const std::string& value)
 	nextIndex++;
 }
 
-void StringReceiver::deserializeString(Reflection::Property& property, RakNet::BitStream& bitStream)
+void StringReceiver::deserializeString(Reflection::Property& property, BitStream& bitStream)
 {
 	std::string value;
 	receive(bitStream, value);
@@ -460,7 +458,7 @@ void StringReceiver::deserializeString(Reflection::Property& property, RakNet::B
 	descriptor.setStringValue(instance, value);
 }
 
-void StringSender::serializeString(const Reflection::ConstProperty& property, RakNet::BitStream& bitStream)
+void StringSender::serializeString(const Reflection::ConstProperty& property, BitStream& bitStream)
 {
 	const Instance* instance = static_cast<const Instance*>(property.getInstance());
 	const Reflection::PropertyDescriptor& descriptor = property.getDescriptor();
@@ -469,27 +467,27 @@ void StringSender::serializeString(const Reflection::ConstProperty& property, Ra
 	send(bitStream, value);
 }
 
-void IdSerializer::serializeId(RakNet::BitStream& stream, const Instance* instance)
+void IdSerializer::serializeId(BitStream& stream, const Instance* instance)
 {
 	if (instance) {
 		Guid::Data id;
 		instance->getGuid().extract(id);
 		scopeNames.send(stream, id.scope->toString());
 
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&id.index), 24);
+		stream.writeBits(id.index, 24);
 	}
 	else {
 		scopeNames.send(stream, Name::getNullName().toString());
 	}
 }
 
-bool IdSerializer::deserializeInstanceRef(RakNet::BitStream& stream, Instance*& instance, Guid::Data& id)
+bool IdSerializer::deserializeInstanceRef(BitStream& stream, Instance*& instance, Guid::Data& id)
 {
 	deserializeId(stream, id);
 	return Instance::lookupByGuid(id, instance);
 }
 
-void IdSerializer::serializeRef(const Reflection::ConstProperty& property, RakNet::BitStream& bitStream)
+void IdSerializer::serializeRef(const Reflection::ConstProperty& property, BitStream& bitStream)
 {
 	const Reflection::RefPropertyDescriptor& desc =
 		static_cast<const Reflection::RefPropertyDescriptor&>(property.getDescriptor());
@@ -497,7 +495,7 @@ void IdSerializer::serializeRef(const Reflection::ConstProperty& property, RakNe
 	serializeId(bitStream, static_cast<const Instance*>(desc.getRefValue(property.getInstance())));
 }
 
-bool IdSerializer::trySerializeId(RakNet::BitStream& stream, const Instance* instance)
+bool IdSerializer::trySerializeId(BitStream& stream, const Instance* instance)
 {
 	if (instance) {
 		Guid::Data id;
@@ -506,7 +504,7 @@ bool IdSerializer::trySerializeId(RakNet::BitStream& stream, const Instance* ins
 			return false;
 		}
 
-		stream.WriteBits(reinterpret_cast<unsigned char*>(&id.index), 24);
+		stream.writeBits(id.index, 24);
 	}
 	else {
 		scopeNames.send(stream, Name::getNullName().toString());
@@ -526,7 +524,7 @@ void IdSerializer::resolvePendingReferences(Instance* instance, Guid::Data id)
 	}
 }
 
-void IdSerializer::deserializeRef(Reflection::Property& property, RakNet::BitStream& bitStream)
+void IdSerializer::deserializeRef(Reflection::Property& property, BitStream& bitStream)
 {
 	Instance* owner = static_cast<Instance*>(property.getInstance());
 	const Reflection::RefPropertyDescriptor& desc =

@@ -29,13 +29,8 @@
 #include "v8world/Primitive.h"
 #include "v8world/SimJobStage.h"
 
-#include <BitStream.h>
 #include <G3D/System.h>
 #include <G3D/format.h>
-#include <GetTime.h>
-#include <PacketLogger.h>
-#include <RakNetStatistics.h>
-#include <RakPeer.h>
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
@@ -51,9 +46,13 @@ static const int positionBits[3] = {15, 14, 15};
 static const float positionMin[3] = {-1024.0f, -512.0f, -1024.0f};
 static const float positionMax[3] = {1024.0f, 512.0f, 1024.0f};
 
-class FilePacketLogger : public PacketLogger
+class FilePacketLogger : public RBX::Network::TransportPlugin
 {
 	FILE* packetLogFile;
+
+	void log(
+		const char* direction, const unsigned char* data, std::size_t length, const RBX::Network::Address& address
+	);
 
 public:
 	FilePacketLogger(RBX::Network::Peer* peer);
@@ -65,8 +64,8 @@ public:
 		}
 	}
 
-	void OnAttach(RakPeerInterface* peer) override;
-	void WriteLog(const char* str) override;
+	void onDirectSend(const unsigned char* data, std::size_t length, const RBX::Network::Address& address) override;
+	void onDirectReceive(const unsigned char* data, std::size_t length, const RBX::Network::Address& address) override;
 };
 
 namespace RBX::Network {
@@ -112,13 +111,13 @@ class Replicator::ReplicatorStatsItem : public Stats::Item
 	Item* instanceSize;
 	Item* bps;
 	const std::shared_ptr<Replicator> replicator;
-	const RakNetStatistics* statistics;
+	const Statistics* statistics;
 
 public:
 	unsigned int instanceCount;
 	unsigned int instanceBits;
 
-	ReplicatorStatsItem(const std::shared_ptr<Replicator>& replicator, const RakNetStatistics* statistics);
+	ReplicatorStatsItem(const std::shared_ptr<Replicator>& replicator, const Statistics* statistics);
 
 	void update() override;
 };
@@ -145,9 +144,9 @@ public:
 
 	virtual ~Item() = default;
 
-	virtual void write(RakNet::BitStream& bitStream) = 0;
-	static void writeItemType(RakNet::BitStream& stream, ItemType value);
-	static void readItemType(RakNet::BitStream& stream, ItemType& value);
+	virtual void write(BitStream& bitStream) = 0;
+	static void writeItemType(BitStream& stream, ItemType value);
+	static void readItemType(BitStream& stream, ItemType& value);
 };
 
 class Replicator::NewInstanceItem : public Item
@@ -156,7 +155,7 @@ class Replicator::NewInstanceItem : public Item
 
 public:
 	NewInstanceItem(Replicator& replicator, const std::shared_ptr<Instance>& instance);
-	void write(RakNet::BitStream& bitStream) override;
+	void write(BitStream& bitStream) override;
 };
 
 class Replicator::DeleteInstanceItem : public Item
@@ -165,7 +164,7 @@ class Replicator::DeleteInstanceItem : public Item
 
 public:
 	DeleteInstanceItem(Replicator& replicator, const std::shared_ptr<const Instance>& instance);
-	void write(RakNet::BitStream& bitStream) override;
+	void write(BitStream& bitStream) override;
 };
 
 class Replicator::MarkerItem : public Item
@@ -175,7 +174,7 @@ class Replicator::MarkerItem : public Item
 public:
 	MarkerItem(Replicator& replicator, long id) : Item(replicator), id(id) {}
 
-	void write(RakNet::BitStream& bitStream) override;
+	void write(BitStream& bitStream) override;
 };
 
 class Replicator::ChangePropertyItem : public Item
@@ -189,22 +188,22 @@ public:
 		const std::shared_ptr<const Instance>& instance,
 		const Reflection::PropertyDescriptor& desc
 	);
-	void write(RakNet::BitStream& bitStream) override;
+	void write(BitStream& bitStream) override;
 };
 
 class Replicator::ItemSender
 {
 	Replicator& replicator;
-	RakPeerInterface* peer;
-	RakNet::BitStream bitStream;
+	Transport* peer;
+	BitStream bitStream;
 
 	void openPacket() { bitStream << (unsigned char) ID_DATA; }
 
 	void closePacket()
 	{
 		Item::writeItemType(bitStream, Item::ItemTypeEnd);
-		peer->Send(&bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, replicator.remotePlayerId, false);
-		bitStream.Reset();
+		peer->send(bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, replicator.remotePlayerId, false);
+		bitStream.reset();
 	}
 
 	const int maxStreamSize;
@@ -215,16 +214,16 @@ public:
 
 	bool sentItems;
 
-	ItemSender(Replicator& replicator, RakPeerInterface* peer);
+	ItemSender(Replicator& replicator, Transport* peer);
 	~ItemSender();
 
 	bool send(Item& item)
 	{
-		if (bitStream.GetNumberOfBytesUsed() >= maxStreamSize) {
+		if (bitStream.getNumberOfBytesUsed() >= maxStreamSize) {
 			return false;
 		}
 
-		if (bitStream.GetNumberOfBitsUsed() == 0) {
+		if (bitStream.getNumberOfBitsUsed() == 0) {
 			openPacket();
 		}
 
@@ -240,18 +239,42 @@ void Replicator::onSentMarker(long id)
 
 } // namespace RBX::Network
 
-void FilePacketLogger::OnAttach(RakPeerInterface* peer)
+void FilePacketLogger::log(
+	const char* direction, const unsigned char* data, std::size_t length, const RBX::Network::Address& address
+)
 {
-	PacketLogger::OnAttach(peer);
+	if (!packetLogFile) {
+		return;
+	}
 
-	LogHeader();
+	bool timeStamped = length > 5 && data[0] == RBX::Network::ID_TIMESTAMP;
+	unsigned char id = timeStamped ? data[5] : data[0];
+
+	std::string idString =
+		id < RBX::Network::ID_USER_PACKET_ENUM ? RBX::Network::messageIdToString(id) : std::to_string(id);
+
+	fprintf(
+		packetLogFile,
+		"%s,%s,%s,%u,%u,%s\n",
+		direction,
+		timeStamped ? "Tms" : "Nrm",
+		idString.c_str(),
+		static_cast<unsigned int>(length * 8),
+		RBX::Network::getTime(),
+		address.toString().c_str()
+	);
 }
 
-void FilePacketLogger::WriteLog(const char* str)
+void FilePacketLogger::onDirectSend(const unsigned char* data, std::size_t length, const RBX::Network::Address& address)
 {
-	if (packetLogFile) {
-		fputs(str, packetLogFile);
-	}
+	log("Snd", data, length, address);
+}
+
+void FilePacketLogger::onDirectReceive(
+	const unsigned char* data, std::size_t length, const RBX::Network::Address& address
+)
+{
+	log("Rcv", data, length, address);
 }
 
 static void checkDisconnect(RBX::Instance* instance)
@@ -264,11 +287,10 @@ static void checkDisconnect(RBX::Instance* instance)
 
 namespace RBX::Network {
 
-void Replicator::writeValueType(bool includeLength, ValueType vt, RakNet::BitStream& outBitStream)
+void Replicator::writeValueType(bool includeLength, ValueType vt, BitStream& outBitStream)
 {
 	if (includeLength) {
-		unsigned char c = vt;
-		outBitStream.WriteBits(&c, 4);
+		outBitStream.writeBits(vt, 4);
 	}
 }
 
@@ -282,17 +304,17 @@ class Replicator::JobSender
 	const Assembly* firstA;
 	const Mechanism* firstM;
 	Replicator& replicator;
-	RakPeerInterface* peer;
+	Transport* peer;
 	bool hasOpenPacket;
 	static const unsigned int maxStreamSize = 1364;
-	RakNet::BitStream bitStream;
+	BitStream bitStream;
 	PacketPriority packetPriority;
 
 	void openPacket()
 	{
-		bitStream.Reset();
+		bitStream.reset();
 		bitStream << (unsigned char) ID_TIMESTAMP;
-		bitStream << RakNet::GetTime();
+		bitStream << getTime();
 		bitStream << (unsigned char) ID_PHYSICS;
 		hasOpenPacket = true;
 		sentPacket = true;
@@ -302,7 +324,7 @@ class Replicator::JobSender
 	{
 		replicator.serializeId(bitStream, nullptr);
 
-		peer->Send(&bitStream, packetPriority, UNRELIABLE, 0, replicator.remotePlayerId, false);
+		peer->send(bitStream, packetPriority, UNRELIABLE, 0, replicator.remotePlayerId, false);
 
 		hasOpenPacket = false;
 	}
@@ -313,7 +335,7 @@ public:
 
 	bool sentPacket;
 
-	JobSender(Replicator& replicator, RakPeerInterface* peer)
+	JobSender(Replicator& replicator, Transport* peer)
 		: firstA(nullptr), firstM(nullptr), replicator(replicator), peer(peer), hasOpenPacket(false),
 		  bitStream(maxStreamSize), packetPriority(MEDIUM_PRIORITY), sentPacket(false)
 	{
@@ -346,29 +368,29 @@ bool Replicator::canSendItems()
 
 void Replicator::closeConnection()
 {
-	peer->CloseConnection(remotePlayerId, true);
+	peer->closeConnection(remotePlayerId);
 
 	setParent(nullptr);
 }
 
-void Replicator::Item::writeItemType(RakNet::BitStream& stream, ItemType value)
+void Replicator::Item::writeItemType(BitStream& stream, ItemType value)
 {
 	if (value >= ItemTypeDelete && value <= ItemTypeChangeProperty) {
-		stream.WriteBits((const unsigned char*) &value, 2);
+		stream.writeBits(value, 2);
 	}
 	else {
-		unsigned char zero = 0;
-		stream.WriteBits(&zero, 2);
-		stream.Write(value);
+		stream.writeBits(0, 2);
+		stream.write(static_cast<int>(value));
 	}
 }
 
-inline void Replicator::Item::readItemType(RakNet::BitStream& stream, ItemType& value)
+inline void Replicator::Item::readItemType(BitStream& stream, ItemType& value)
 {
-	value = ItemTypeEnd;
-	stream.ReadBits((unsigned char*) &value, 2);
+	value = static_cast<ItemType>(stream.readBits(2));
 	if (value < ItemTypeDelete || value > ItemTypeChangeProperty) {
-		stream.Read(value);
+		int type;
+		stream.read(type);
+		value = static_cast<ItemType>(type);
 	}
 }
 
@@ -381,11 +403,12 @@ FilePacketLogger::FilePacketLogger(RBX::Network::Peer* peer) : packetLogFile(nul
 	pathName.erase(pos + 1);
 
 	char filename[256];
-	sprintf(filename, "PacketLog%i.csv", RakNet::GetTime());
+	sprintf(filename, "PacketLog%u.csv", RBX::Network::getTime());
 	pathName += filename;
 
 	packetLogFile = fopen(pathName.c_str(), "wt");
 	if (packetLogFile) {
+		fputs("S|R,Typ,PktID,BitLn,Time,RemoteIP:Port\n", packetLogFile);
 		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "Logging packets to %s", pathName.c_str());
 	}
 	else {
@@ -395,9 +418,9 @@ FilePacketLogger::FilePacketLogger(RBX::Network::Peer* peer) : packetLogFile(nul
 
 namespace RBX::Network {
 
-RakPeerInterface* Peer::peerInterface()
+Transport* Peer::peerInterface()
 {
-	return rakPeer.get();
+	return transport.get();
 }
 
 void Replicator::closeReplicationItem(const std::pair<const Instance* const, ReplicationData>& pair)
@@ -409,7 +432,7 @@ void Replicator::closeReplicationItem(const std::pair<const Instance* const, Rep
 	}
 }
 
-void Replicator::skipValue(RakNet::BitStream& inBitStream, ValueType type)
+void Replicator::skipValue(BitStream& inBitStream, ValueType type)
 {
 	switch (type) {
 	case ValueType_string: {
@@ -464,7 +487,7 @@ void Replicator::skipValue(RakNet::BitStream& inBitStream, ValueType type)
 	}
 	case ValueType_Enum: {
 		int value;
-		inBitStream.ReadCompressed(value);
+		inBitStream.readCompressed(value);
 		break;
 	}
 	case ValueType_Ref: {
@@ -496,11 +519,9 @@ bool Replicator::remoteDeleteOnDisconnect(const Instance* instance) const
 	return instance == Players::findLocalCharacter(instance) ? true : false;
 }
 
-void Peer::Update(RakPeerInterface* peer)
+void Peer::update(Transport* peer)
 {
-	profilePacketsThread->sample(static_cast<RakPeer*>(peer)->processPacketsThreadHandle);
-
-	PluginInterface::Update(peer);
+	profilePacketsThread->sample(peer->getThreadHandle());
 }
 
 Player* Replicator::findTargetPlayer()
@@ -528,39 +549,36 @@ Mechanism* Replicator::findTargetPlayerCharacterMechanism()
 
 inline Replicator::ItemSender::~ItemSender()
 {
-	if (bitStream.GetNumberOfBitsUsed() > 0) {
+	if (bitStream.getNumberOfBitsUsed() > 0) {
 		closePacket();
 	}
 }
 
-static void readPosition(RakNet::BitStream& bitStream, G3D::Vector3& position)
+static void readPosition(BitStream& bitStream, G3D::Vector3& position)
 {
 	bool compressed;
 	bitStream >> compressed;
 
 	if (compressed) {
-		unsigned short x;
-		unsigned short y;
-		unsigned short z = 0;
-		bitStream.ReadBits((unsigned char*) &x, positionBits[0]);
-		bitStream.ReadBits((unsigned char*) &y, positionBits[1]);
-		bitStream.ReadBits((unsigned char*) &z, positionBits[2]);
+		unsigned short x = static_cast<unsigned short>(bitStream.readBits(positionBits[0]));
+		unsigned short y = static_cast<unsigned short>(bitStream.readBits(positionBits[1]));
+		unsigned short z = static_cast<unsigned short>(bitStream.readBits(positionBits[2]));
 
 		position.x = x / (double) (1 << positionBits[0]) * (positionMax[0] - positionMin[0]) + positionMin[0];
 		position.y = y / (double) (1 << positionBits[1]) * (positionMax[1] - positionMin[1]) + positionMin[1];
 		position.z = z / (double) (1 << positionBits[2]) * (positionMax[2] - positionMin[2]) + positionMin[2];
 	}
 	else {
-		bitStream.ReadVector(position.x, position.y, position.z);
+		bitStream.readVector(position.x, position.y, position.z);
 	}
 }
 
-static void writePosition(RakNet::BitStream& bitStream, const G3D::Vector3& position, bool forceDetailed)
+static void writePosition(BitStream& bitStream, const G3D::Vector3& position, bool forceDetailed)
 {
 	if (forceDetailed || position.x > positionMax[0] || position.x < positionMin[0] || position.y > positionMax[1] ||
 		position.y < positionMin[1] || position.z > positionMax[2] || position.z < positionMin[2]) {
 		bitStream << false;
-		bitStream.WriteVector(position.x, position.y, position.z);
+		bitStream.writeVector(position.x, position.y, position.z);
 	}
 	else {
 		bitStream << true;
@@ -582,9 +600,9 @@ static void writePosition(RakNet::BitStream& bitStream, const G3D::Vector3& posi
 			z = 0xffff;
 		}
 
-		bitStream.WriteBits((const unsigned char*) &x, positionBits[0]);
-		bitStream.WriteBits((const unsigned char*) &y, positionBits[1]);
-		bitStream.WriteBits((const unsigned char*) &z, positionBits[2]);
+		bitStream.writeBits(x, positionBits[0]);
+		bitStream.writeBits(y, positionBits[1]);
+		bitStream.writeBits(z, positionBits[2]);
 	}
 }
 
@@ -593,12 +611,10 @@ void Peer::onEvent(const RunService* source, Heartbeat event)
 	double timeUp = G3D::System::getTick() + event.step / 5.0;
 
 	do {
-		Packet* packet = rakPeer->Receive();
+		std::unique_ptr<Packet> packet = transport->receive();
 		if (!packet) {
 			break;
 		}
-
-		rakPeer->DeallocatePacket(packet);
 	} while (G3D::System::getTick() < timeUp);
 
 	for_eachChild(checkDisconnect);
@@ -609,7 +625,7 @@ bool Replicator::isSerializePending(const Instance* instance) const
 	return pendingNewInstances.contains(instance);
 }
 
-void Replicator::sendPhysicsData(RakNet::BitStream& bitStream, const Assembly& assembly)
+void Replicator::sendPhysicsData(BitStream& bitStream, const Assembly& assembly)
 {
 	const PartInstance* part = PartInstance::fromPrimitiveConst(assembly.getAssemblyPrimitiveConst());
 
@@ -625,7 +641,7 @@ void Replicator::sendPhysicsData(RakNet::BitStream& bitStream, const Assembly& a
 
 			Quaternion q(cf.rotation);
 			q.normalize();
-			bitStream.WriteNormQuat(q.w, q.x, q.y, q.z);
+			bitStream.writeNormQuat(q.w, q.x, q.y, q.z);
 
 			int num = assembly.numMotors();
 
@@ -646,7 +662,7 @@ void Replicator::sendPhysicsData(RakNet::BitStream& bitStream, const Assembly& a
 	}
 }
 
-void Replicator::sendPhysicsData(RakNet::BitStream& bitStream, const Mechanism& mechanism)
+void Replicator::sendPhysicsData(BitStream& bitStream, const Mechanism& mechanism)
 {
 	Mechanism::AssemblySet::const_iterator it;
 	for (it = mechanism.getAssemblies().begin(); it != mechanism.getAssemblies().end(); ++it) {
@@ -664,7 +680,7 @@ inline bool Replicator::JobSender::report(const Mechanism& m)
 
 	replicator.serializeId(bitStream, nullptr);
 
-	unsigned int numBytes = bitStream.GetNumberOfBytesUsed();
+	unsigned int numBytes = bitStream.getNumberOfBytesUsed();
 
 	return numBytes < maxStreamSize;
 }
@@ -677,23 +693,26 @@ inline Replicator::NewInstanceItem::NewInstanceItem(Replicator& replicator, cons
 
 Peer::~Peer()
 {
-	rakPeer->DetachPlugin(this);
+	transport->detachPlugin(this);
 }
 
 void Peer::updateLogger()
 {
 	if (!NetworkSettings::singleton().logPackets) {
-		logger.reset();
+		if (logger) {
+			transport->detachPlugin(logger.get());
+			logger.reset();
+		}
 	}
 	else if (!logger) {
 		logger.reset(new FilePacketLogger(this));
-		rakPeer->AttachPlugin(logger.get());
+		transport->attachPlugin(logger.get());
 	}
 }
 
 void Peer::updateNetworkSimulator()
 {
-	rakPeer->ApplyNetworkSimulator(
+	transport->applyNetworkSimulator(
 		NetworkSettings::singleton().maxSendBPS,
 		NetworkSettings::singleton().minExtraPing,
 		NetworkSettings::singleton().extraPingVariance
@@ -708,24 +727,24 @@ inline Replicator::DeleteInstanceItem::DeleteInstanceItem(
 	replicator.pendingDeleteInstances.insert(instance.get());
 }
 
-inline void Replicator::MarkerItem::write(RakNet::BitStream& bitStream)
+inline void Replicator::MarkerItem::write(BitStream& bitStream)
 {
 	writeItemType(bitStream, ItemTypeMarker);
 	bitStream << (int) id;
 
 	if (NetworkSettings::singleton().printInstances) {
 		StandardOut::singleton()->print(
-			MESSAGE_INFO, "Replication: Sending marker %d to %s", id, replicator.remotePlayerId.ToString()
+			MESSAGE_INFO, "Replication: Sending marker %d to %s", id, replicator.remotePlayerId.toString().c_str()
 		);
 	}
 
 	replicator.onSentMarker(id);
 }
 
-inline Replicator::ItemSender::ItemSender(Replicator& replicator, RakPeerInterface* peer)
+inline Replicator::ItemSender::ItemSender(Replicator& replicator, Transport* peer)
 	: replicator(replicator), peer(peer),
 	  maxStreamSize(
-		  G3D::iRound(NetworkSettings::singleton().dataPacketSize * (peer->GetMTUSize(replicator.remotePlayerId) - 128))
+		  G3D::iRound(NetworkSettings::singleton().dataPacketSize * (peer->getMTUSize(replicator.remotePlayerId) - 128))
 	  ),
 	  sentItems(false)
 {
@@ -842,12 +861,12 @@ bool Replicator::sendItems()
 	return sender.sentItems;
 }
 
-inline void Replicator::DeleteInstanceItem::write(RakNet::BitStream& bitStream)
+inline void Replicator::DeleteInstanceItem::write(BitStream& bitStream)
 {
 	if (replicator.pendingDeleteInstances.erase(instance.get())) {
 		if (!instance) {
 			StandardOut::singleton()->print(
-				MESSAGE_ERROR, "Replication: ~NULL >> %s", replicator.remotePlayerId.ToString()
+				MESSAGE_ERROR, "Replication: ~NULL >> %s", replicator.remotePlayerId.toString().c_str()
 			);
 		}
 		else {
@@ -862,7 +881,7 @@ inline void Replicator::DeleteInstanceItem::write(RakNet::BitStream& bitStream)
 						"Replication: ~%s:%s >> %s",
 						instance->getClassName().c_str(),
 						instance->getGuid().readableString(4).c_str(),
-						replicator.remotePlayerId.ToString()
+						replicator.remotePlayerId.toString().c_str()
 					);
 				}
 			}
@@ -871,7 +890,7 @@ inline void Replicator::DeleteInstanceItem::write(RakNet::BitStream& bitStream)
 					MESSAGE_ERROR,
 					"Replication: ~%s >> %s, %s",
 					instance->getClassName().c_str(),
-					replicator.remotePlayerId.ToString(),
+					replicator.remotePlayerId.toString().c_str(),
 					e.what()
 				);
 			}
@@ -881,7 +900,7 @@ inline void Replicator::DeleteInstanceItem::write(RakNet::BitStream& bitStream)
 
 void Replicator::requestCharacter()
 {
-	RakNet::BitStream bitStream;
+	BitStream bitStream;
 	bitStream << (unsigned char) ID_REQUEST_CHARACTER;
 
 	Player* player = findTargetPlayer();
@@ -900,10 +919,10 @@ void Replicator::requestCharacter()
 		);
 	}
 
-	peer->Send(&bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, remotePlayerId, false);
+	peer->send(bitStream, MEDIUM_PRIORITY, RELIABLE_ORDERED, 0, remotePlayerId, false);
 }
 
-void Replicator::readInstanceDelete(RakNet::BitStream& inBitstream)
+void Replicator::readInstanceDelete(BitStream& inBitstream)
 {
 	Instance* instance;
 	Guid::Data id;
@@ -916,7 +935,7 @@ void Replicator::readInstanceDelete(RakNet::BitStream& inBitstream)
 				"Replication: ~%s:%d << %s",
 				instance->getClassName().c_str(),
 				instance->getGuid().readableString(4).c_str(),
-				remotePlayerId.ToString()
+				remotePlayerId.toString().c_str()
 			);
 		}
 
@@ -928,15 +947,15 @@ void Replicator::readInstanceDelete(RakNet::BitStream& inBitstream)
 		}
 	}
 	else if (NetworkSettings::singleton().printInstances) {
-		StandardOut::singleton()->print(MESSAGE_INFO, "Replication ~??? << %s", remotePlayerId.ToString());
+		StandardOut::singleton()->print(MESSAGE_INFO, "Replication ~??? << %s", remotePlayerId.toString().c_str());
 	}
 
 	resolvePendingReferences(nullptr, id);
 }
 
-Peer::Peer() : profilePacketsThread(new Profiling::ThreadProfiler("Packets Thread")), rakPeer(new RakPeer())
+Peer::Peer() : profilePacketsThread(new Profiling::ThreadProfiler("Packets Thread")), transport(new Transport())
 {
-	rakPeer->AttachPlugin(this);
+	transport->attachPlugin(this);
 }
 
 bool Replicator::sendPhysicsPacket()
@@ -945,7 +964,7 @@ bool Replicator::sendPhysicsPacket()
 		return false;
 	}
 
-	if (!peer->GetStatistics(remotePlayerId)) {
+	if (!peer->getStatistics(remotePlayerId)) {
 		return false;
 	}
 
@@ -979,8 +998,8 @@ bool Replicator::sendPhysicsPacket()
 
 PluginReceiveResult Replicator::OnReceive_ID_TIMESTAMP(Packet* packet)
 {
-	RakNet::BitStream inBitstream(packet->data, packet->length, false);
-	inBitstream.IgnoreBits(8);
+	BitStream inBitstream(packet->data.data(), packet->data.size());
+	inBitstream.ignoreBits(8);
 
 	unsigned int timeStamp;
 	inBitstream >> timeStamp;
@@ -1074,7 +1093,7 @@ PluginReceiveResult Replicator::OnReceive_ID_TIMESTAMP(Packet* packet)
 		readPosition(inBitstream, cf.translation);
 
 		Quaternion q(0.0f, 0.0f, 0.0f, 1.0f);
-		inBitstream.ReadNormQuat(q.w, q.x, q.y, q.z);
+		inBitstream.readNormQuat(q.w, q.x, q.y, q.z);
 		q.toRotationMatrix(cf.rotation);
 
 		stamp.time = timeStamp;
@@ -1106,7 +1125,7 @@ PluginReceiveResult Replicator::OnReceive_ID_TIMESTAMP(Packet* packet)
 		firstIteration = false;
 	}
 
-	peer->Send(&inBitstream, MEDIUM_PRIORITY, UNRELIABLE, 0, remotePlayerId, true);
+	peer->send(inBitstream, MEDIUM_PRIORITY, UNRELIABLE, 0, remotePlayerId, true);
 
 	return RR_STOP_PROCESSING_AND_DEALLOCATE;
 }
@@ -1137,17 +1156,15 @@ void Peer::onServiceProvider(const ServiceProvider* oldProvider, const ServicePr
 	}
 }
 
-void Replicator::Update(RakPeerInterface* peer)
+void Replicator::update(Transport* peer)
 {
-	PluginInterface::Update(peer);
-
 	if (!getParent()) {
 		return;
 	}
 
 	Profiling::Mark mark(*profileReplication, false);
 
-	RakNetStatistics* stats = peer->GetStatistics(remotePlayerId);
+	const Statistics* stats = peer->getStatistics(remotePlayerId);
 
 	if (stats) {
 		double t = G3D::System::getLocalTime();
@@ -1180,7 +1197,7 @@ void Replicator::Update(RakPeerInterface* peer)
 }
 
 Replicator::ReplicatorStatsItem::ReplicatorStatsItem(
-	const std::shared_ptr<Replicator>& replicator, const RakNetStatistics* statistics
+	const std::shared_ptr<Replicator>& replicator, const Statistics* statistics
 )
 	: replicator(replicator), statistics(statistics), instanceCount(0), instanceBits(0)
 {
@@ -1208,15 +1225,15 @@ void Replicator::ReplicatorStatsItem::update()
 		bps->formatMem((unsigned int) statistics->bitsPerSecond / 8);
 
 		ping->formatValue(
-			replicator->peer->GetLastPing(replicator->remotePlayerId),
+			replicator->peer->getLastPing(replicator->remotePlayerId),
 			"%d avg:%d best:%d",
-			replicator->peer->GetLastPing(replicator->remotePlayerId),
-			replicator->peer->GetAveragePing(replicator->remotePlayerId),
-			replicator->peer->GetLowestPing(replicator->remotePlayerId)
+			replicator->peer->getLastPing(replicator->remotePlayerId),
+			replicator->peer->getAveragePing(replicator->remotePlayerId),
+			replicator->peer->getLowestPing(replicator->remotePlayerId)
 		);
 		waitingRefs->formatValue(replicator->numWaitingRefs());
 
-		float loss = (float) statistics->messagesTotalBitsResent / (float) statistics->totalBitsSent;
+		float loss = statistics->packetLoss;
 		packetLoss->formatValue(loss, "%.1g%%", 100.0 * loss);
 
 		instanceSize->formatMem(instanceCount ? instanceBits / (8 * instanceCount) : 0);
@@ -1254,7 +1271,7 @@ void Replicator::createStatsItems(Stats::StatsService* stats)
 			shared_from_polymorphic_downcast<Stats::Item>(stats->findFirstChildByName("Network"));
 		if (network) {
 			statsItem = Creatable<Instance>::create<ReplicatorStatsItem>(
-				shared_from(this), peer->GetStatistics(remotePlayerId)
+				shared_from(this), peer->getStatistics(remotePlayerId)
 			);
 			statsItem->setName(getName());
 			statsItem->setParent2(network);
@@ -1274,9 +1291,7 @@ SharedStringDictionary& Replicator::getSharedDictionary(const Reflection::Proper
 	return *iter->second;
 }
 
-void Replicator::serializeValue(
-	const Reflection::ConstProperty& property, bool includeLength, RakNet::BitStream& outBitStream
-)
+void Replicator::serializeValue(const Reflection::ConstProperty& property, bool includeLength, BitStream& outBitStream)
 {
 	if (property.getDescriptor().type == Reflection::Type::singleton<std::string>()) {
 		writeValueType(includeLength, ValueType_string, outBitStream);
@@ -1339,7 +1354,7 @@ inline bool Replicator::isReplicationContainer(const Instance* instance) const
 	return replicationContainers.contains(instance);
 }
 
-void Replicator::deserializeValue(RakNet::BitStream& inBitStream, Reflection::Property& property)
+void Replicator::deserializeValue(BitStream& inBitStream, Reflection::Property& property)
 {
 	ScopedAssign<const Reflection::Property*> assign(deserializingProperty, &property);
 
@@ -1388,7 +1403,7 @@ void Replicator::deserializeValue(RakNet::BitStream& inBitStream, Reflection::Pr
 	}
 }
 
-inline void Replicator::ChangePropertyItem::write(RakNet::BitStream& bitStream)
+inline void Replicator::ChangePropertyItem::write(BitStream& bitStream)
 {
 	if (replicator.isReplicationContainer(instance.get())) {
 		writeItemType(bitStream, ItemTypeChangeProperty);
@@ -1406,7 +1421,7 @@ inline void Replicator::ChangePropertyItem::write(RakNet::BitStream& bitStream)
 				instance->getClassName().c_str(),
 				instance->getGuid().readableString(4).c_str(),
 				name.c_str(),
-				replicator.remotePlayerId.ToString()
+				replicator.remotePlayerId.toString().c_str()
 			);
 		}
 
@@ -1455,7 +1470,7 @@ Replicator::ReplicationData& Replicator::addReplicationData(std::shared_ptr<Inst
 	}
 }
 
-void Replicator::readProperties(RakNet::BitStream& inBitstream, Instance* instance)
+void Replicator::readProperties(BitStream& inBitstream, Instance* instance)
 {
 	Reflection::MemberDescriptorContainer<Reflection::PropertyDescriptor>::Iterator iter = instance->properties_begin();
 	Reflection::MemberDescriptorContainer<Reflection::PropertyDescriptor>::Iterator end = instance->properties_end();
@@ -1479,9 +1494,9 @@ void Replicator::readProperties(RakNet::BitStream& inBitstream, Instance* instan
 	}
 }
 
-void Replicator::readInstanceNew(RakNet::BitStream& inBitstream)
+void Replicator::readInstanceNew(BitStream& inBitstream)
 {
-	int start = inBitstream.GetReadOffset();
+	int start = inBitstream.getReadOffset();
 
 	Guid::Data id;
 	deserializeId(inBitstream, id);
@@ -1495,7 +1510,7 @@ void Replicator::readInstanceNew(RakNet::BitStream& inBitstream)
 			"Replication: %s:%s << %s",
 			className->c_str(),
 			id.readableString(4).c_str(),
-			remotePlayerId.ToString()
+			remotePlayerId.toString().c_str()
 		);
 	}
 
@@ -1510,7 +1525,7 @@ void Replicator::readInstanceNew(RakNet::BitStream& inBitstream)
 				"Replication: Bad re-binding %s-%s << %s, %s-%s",
 				className->c_str(),
 				id.readableString(4).c_str(),
-				remotePlayerId.ToString(),
+				remotePlayerId.toString().c_str(),
 				instance->getClassName().c_str(),
 				id.readableString(4).c_str()
 			);
@@ -1552,26 +1567,28 @@ void Replicator::readInstanceNew(RakNet::BitStream& inBitstream)
 
 	resolvePendingReferences(instance.get(), id);
 
-	int end = inBitstream.GetReadOffset();
+	int end = inBitstream.getReadOffset();
 
 	statsItem->instanceCount++;
 	statsItem->instanceBits += end - start;
 }
 
-void Replicator::readMarker(RakNet::BitStream& inBitstream)
+void Replicator::readMarker(BitStream& inBitstream)
 {
 	int id;
 	inBitstream >> id;
 
 	if (NetworkSettings::singleton().printInstances) {
-		StandardOut::singleton()->print(MESSAGE_INFO, "Received marker %d from %s", id, remotePlayerId.ToString());
+		StandardOut::singleton()->print(
+			MESSAGE_INFO, "Received marker %d from %s", id, remotePlayerId.toString().c_str()
+		);
 	}
 
 	incomingMarkers.front()->fireReturned();
 	incomingMarkers.pop();
 }
 
-void Replicator::readChangedProperty(RakNet::BitStream& inBitstream)
+void Replicator::readChangedProperty(BitStream& inBitstream)
 {
 	Instance* instance;
 	const Name* name;
@@ -1586,12 +1603,11 @@ void Replicator::readChangedProperty(RakNet::BitStream& inBitstream)
 			instance ? instance->getClassName().c_str() : "?",
 			id.readableString(4).c_str(),
 			name->c_str(),
-			remotePlayerId.ToString()
+			remotePlayerId.toString().c_str()
 		);
 	}
 
-	ValueType type = ValueType_nil;
-	inBitstream.ReadBits((unsigned char*) &type, 4);
+	ValueType type = static_cast<ValueType>(inBitstream.readBits(4));
 
 	if (instance) {
 		Reflection::MemberDescriptorContainer<Reflection::PropertyDescriptor>::Iterator iter =
@@ -1602,7 +1618,7 @@ void Replicator::readChangedProperty(RakNet::BitStream& inBitstream)
 				instance->getClassName().c_str(),
 				id.readableString(4).c_str(),
 				name->c_str(),
-				remotePlayerId.ToString()
+				remotePlayerId.toString().c_str()
 			);
 			StandardOut::singleton()->print(MESSAGE_ERROR, message.c_str());
 			throw std::runtime_error(message.c_str());
@@ -1616,7 +1632,7 @@ void Replicator::readChangedProperty(RakNet::BitStream& inBitstream)
 	}
 }
 
-void Replicator::writeProperties(Instance* instance, RakNet::BitStream& outBitstream)
+void Replicator::writeProperties(Instance* instance, BitStream& outBitstream)
 {
 	const Instance* defaultInstance = getDefault(instance->getClassName());
 
@@ -1644,7 +1660,7 @@ void Replicator::writeProperties(Instance* instance, RakNet::BitStream& outBitst
 				}
 			}
 			else {
-				int start = outBitstream.GetNumberOfBitsUsed();
+				int start = outBitstream.getNumberOfBitsUsed();
 				outBitstream << false;
 				serializeValue(property, false, outBitstream);
 				if (NetworkSettings::singleton().printInstances && NetworkSettings::singleton().printProperties) {
@@ -1653,7 +1669,7 @@ void Replicator::writeProperties(Instance* instance, RakNet::BitStream& outBitst
 						"   %s %s, %d bits",
 						descriptor.type.name.c_str(),
 						descriptor.name.c_str(),
-						outBitstream.GetNumberOfBitsUsed() - start
+						outBitstream.getNumberOfBitsUsed() - start
 					);
 				}
 			}
@@ -1704,7 +1720,7 @@ void Replicator::onServiceProvider(const ServiceProvider* oldProvider, const Ser
 		addTopReplicationContainer(teams, false);
 	}
 	else if (peer) {
-		peer->DetachPlugin(this);
+		peer->detachPlugin(this);
 		peer = nullptr;
 	}
 }
@@ -1713,9 +1729,9 @@ void Replicator::receiveData(Packet* packet)
 {
 	Profiling::Mark mark(*profileDataIn, false);
 
-	RakNet::BitStream inBitstream(packet->data, packet->length, false);
+	BitStream inBitstream(packet->data.data(), packet->data.size());
 
-	inBitstream.IgnoreBits(8);
+	inBitstream.ignoreBits(8);
 
 	Security::Impersonator impersonate(Security::Replicator);
 
@@ -1746,7 +1762,7 @@ void Replicator::receiveData(Packet* packet)
 	}
 }
 
-PluginReceiveResult Replicator::OnReceive(RakPeerInterface* peer, Packet* packet)
+PluginReceiveResult Replicator::onReceive(Transport* peer, Packet* packet)
 {
 	if (packet->systemAddress == remotePlayerId) {
 		Profiling::Mark mark(*profileReplication, false);
@@ -1758,15 +1774,17 @@ PluginReceiveResult Replicator::OnReceive(RakPeerInterface* peer, Packet* packet
 
 			case ID_CONNECTION_LOST:
 				StandardOut::singleton()->print(
-					MESSAGE_WARNING, "Lost connection to %s\n", packet->systemAddress.ToString()
+					MESSAGE_WARNING, "Lost connection to %s\n", packet->systemAddress.toString().c_str()
 				);
-				event_Disconnection.fire(this, packet->systemAddress.ToString(), true);
+				event_Disconnection.fire(this, packet->systemAddress.toString(), true);
 				disconnected = true;
 				break;
 
 			case ID_DISCONNECTION_NOTIFICATION:
-				StandardOut::singleton()->print(MESSAGE_INFO, "Disconnect from %s", packet->systemAddress.ToString());
-				event_Disconnection.fire(this, packet->systemAddress.ToString(), false);
+				StandardOut::singleton()->print(
+					MESSAGE_INFO, "Disconnect from %s", packet->systemAddress.toString().c_str()
+				);
+				event_Disconnection.fire(this, packet->systemAddress.toString(), false);
 				disconnected = true;
 				break;
 
@@ -1775,8 +1793,8 @@ PluginReceiveResult Replicator::OnReceive(RakPeerInterface* peer, Packet* packet
 				return RR_STOP_PROCESSING_AND_DEALLOCATE;
 
 			case ID_REQUEST_MARKER: {
-				RakNet::BitStream inBitstream(packet->data, packet->length, false);
-				inBitstream.IgnoreBits(8);
+				BitStream inBitstream(packet->data.data(), packet->data.size());
+				inBitstream.ignoreBits(8);
 
 				int id;
 				inBitstream >> id;
@@ -1786,8 +1804,8 @@ PluginReceiveResult Replicator::OnReceive(RakPeerInterface* peer, Packet* packet
 				return RR_STOP_PROCESSING_AND_DEALLOCATE;
 
 			case ID_SET_GLOBALS: {
-				RakNet::BitStream inBitstream(packet->data, packet->length, false);
-				inBitstream.IgnoreBits(8);
+				BitStream inBitstream(packet->data.data(), packet->data.size());
+				inBitstream.ignoreBits(8);
 
 				std::string remoteScope;
 				inBitstream >> remoteScope;
@@ -1822,7 +1840,7 @@ PluginReceiveResult Replicator::OnReceive(RakPeerInterface* peer, Packet* packet
 	return RR_CONTINUE_PROCESSING;
 }
 
-inline void Replicator::NewInstanceItem::write(RakNet::BitStream& bitStream)
+inline void Replicator::NewInstanceItem::write(BitStream& bitStream)
 {
 	if (replicator.pendingNewInstances.erase(instance.get())) {
 		writeItemType(bitStream, ItemTypeNew);
@@ -1835,7 +1853,7 @@ inline void Replicator::NewInstanceItem::write(RakNet::BitStream& bitStream)
 				"Replication: %s:%s >> %s",
 				instance->getClassName().c_str(),
 				instance->getGuid().readableString(4).c_str(),
-				replicator.remotePlayerId.ToString()
+				replicator.remotePlayerId.toString().c_str()
 			);
 		}
 
@@ -1857,20 +1875,20 @@ std::shared_ptr<Reflection::DescribedBase> Replicator::sendMarker()
 {
 	std::shared_ptr<Marker> marker = Marker::newMarker();
 
-	RakNet::BitStream bitStream;
+	BitStream bitStream;
 	bitStream << (unsigned char) ID_REQUEST_MARKER;
 
 	bitStream << marker->id();
 
 	if (NetworkSettings::singleton().printInstances) {
 		StandardOut::singleton()->print(
-			MESSAGE_INFO, "Replicator: Requesting Marker %d of %s", marker->id(), remotePlayerId.ToString()
+			MESSAGE_INFO, "Replicator: Requesting Marker %d of %s", marker->id(), remotePlayerId.toString().c_str()
 		);
 	}
 
 	incomingMarkers.push(marker);
 
-	peer->Send(&bitStream, HIGH_PRIORITY, RELIABLE, 0, remotePlayerId, false);
+	peer->send(bitStream, HIGH_PRIORITY, RELIABLE, 0, remotePlayerId, false);
 
 	return marker;
 }
@@ -1878,11 +1896,11 @@ std::shared_ptr<Reflection::DescribedBase> Replicator::sendMarker()
 Replicator::~Replicator()
 {
 	if (peer) {
-		peer->DetachPlugin(this);
+		peer->detachPlugin(this);
 	}
 }
 
-Replicator::Replicator(SystemAddress remotePlayerId, RakPeerInterface* peer)
+Replicator::Replicator(Address remotePlayerId, Transport* peer)
 	: lastSendTime(G3D::System::getLocalTime()), lastCharacterSendTime(G3D::System::getLocalTime()), players(nullptr),
 	  sendPhysicsEnabled(false), deserializingProperty(nullptr), removingInstance(nullptr),
 	  profileReplication(new Profiling::CodeProfiler("Replication")),
@@ -1892,9 +1910,9 @@ Replicator::Replicator(SystemAddress remotePlayerId, RakPeerInterface* peer)
 	  profilePhysicsOut(new Profiling::CodeProfiler("Physics Out")), receivedGlobals(false), disconnected(false),
 	  peer(peer), remotePlayerId(remotePlayerId)
 {
-	peer->AttachPlugin(this);
+	peer->attachPlugin(this);
 
-	setName(remotePlayerId.ToString());
+	setName(remotePlayerId.toString());
 
 	profileDataListening->parent = profileReplication.get();
 	profileDataIn->parent = profileReplication.get();

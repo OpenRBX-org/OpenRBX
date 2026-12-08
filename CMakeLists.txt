@@ -307,6 +307,7 @@ set(OPENRBX_NETWORK_SOURCES
   Client/Network/Player.cpp
   Client/Network/Players.cpp
   Client/Network/API.cpp
+  Client/Network/BitStream.cpp
   Client/Network/Client.cpp
   Client/Network/ClientPhysics.cpp
   Client/Network/CrashReporter.cpp
@@ -314,70 +315,25 @@ set(OPENRBX_NETWORK_SOURCES
   Client/Network/Replicator.cpp
   Client/Network/Server.cpp
   Client/Network/Streaming.cpp
+  Client/Network/Transport.cpp
 )
 if (NOT WIN32)
   list(REMOVE_ITEM OPENRBX_NETWORK_SOURCES Client/Network/CrashReporter.cpp)
 endif()
 
-set(OPENRBX_RAKNET_SOURCES
-  Client/Network/raknet30/Source/BitStream.cpp
-  Client/Network/raknet30/Source/CheckSum.cpp
-  Client/Network/raknet30/Source/DS_HuffmanEncodingTree.cpp
-  Client/Network/raknet30/Source/DataBlockEncryptor.cpp
-  Client/Network/raknet30/Source/FileOperations.cpp
-  Client/Network/raknet30/Source/GetTime.cpp
-  Client/Network/raknet30/Source/NetworkIDManager.cpp
-  Client/Network/raknet30/Source/PacketLogger.cpp
-  Client/Network/raknet30/Source/PluginInterface.cpp
-  Client/Network/raknet30/Source/RPCMap.cpp
-  Client/Network/raknet30/Source/RakNetTypes.cpp
-  Client/Network/raknet30/Source/RakPeer.cpp
-  Client/Network/raknet30/Source/RakSleep.cpp
-  Client/Network/raknet30/Source/Rand.cpp
-  Client/Network/raknet30/Source/ReliabilityLayer.cpp
-  Client/Network/raknet30/Source/SHA1.cpp
-  Client/Network/raknet30/Source/SimpleMutex.cpp
-  Client/Network/raknet30/Source/SocketLayer.cpp
-  Client/Network/raknet30/Source/StringCompressor.cpp
-  Client/Network/raknet30/Source/StringTable.cpp
-  Client/Network/raknet30/Source/rijndael.cpp
-)
-if (NOT WIN32)
-  list(REMOVE_ITEM OPENRBX_RAKNET_SOURCES Client/Network/raknet30/Source/FileOperations.cpp)
-  list(APPEND OPENRBX_RAKNET_SOURCES Client/Network/raknet30/Source/LinuxStrings.cpp)
-endif()
 set(OPENRBX_NETWORK_CLIENT_SOURCES
   Client/Network/Player.cpp
   Client/Network/Players.cpp
   Client/Network/CrashReporter.cpp
   Client/Network/API.cpp
-  Client/Network/raknet30/Source/PluginInterface.cpp
   Client/Network/Client.cpp
   Client/Network/Server.cpp
-  Client/Network/raknet30/Source/BitStream.cpp
+  Client/Network/BitStream.cpp
   Client/Network/Streaming.cpp
-  Client/Network/raknet30/Source/RakNetTypes.cpp
-  Client/Network/raknet30/Source/FileOperations.cpp
   Client/Network/NetworkSettings.cpp
   Client/Network/Replicator.cpp
-  Client/Network/raknet30/Source/PacketLogger.cpp
-  Client/Network/raknet30/Source/StringCompressor.cpp
-  Client/Network/raknet30/Source/GetTime.cpp
   Client/Network/ClientPhysics.cpp
-  Client/Network/raknet30/Source/RakPeer.cpp
-  Client/Network/raknet30/Source/DS_HuffmanEncodingTree.cpp
-  Client/Network/raknet30/Source/SocketLayer.cpp
-  Client/Network/raknet30/Source/ReliabilityLayer.cpp
-  Client/Network/raknet30/Source/RPCMap.cpp
-  Client/Network/raknet30/Source/Rand.cpp
-  Client/Network/raknet30/Source/NetworkIDManager.cpp
-  Client/Network/raknet30/Source/StringTable.cpp
-  Client/Network/raknet30/Source/SHA1.cpp
-  Client/Network/raknet30/Source/RakSleep.cpp
-  Client/Network/raknet30/Source/DataBlockEncryptor.cpp
-  Client/Network/raknet30/Source/rijndael.cpp
-  Client/Network/raknet30/Source/CheckSum.cpp
-  Client/Network/raknet30/Source/SimpleMutex.cpp
+  Client/Network/Transport.cpp
 )
 set(OPENRBX_RBXVIEW_SOURCES
   Client/RbxView/BevelMesh.cpp
@@ -466,7 +422,6 @@ set(OPENRBX_ENGINE_INCLUDE_DIRS
   "${PROJECT_SOURCE_DIR}/Client/Rendering/RenderLib/include"
   "${PROJECT_SOURCE_DIR}/Client/Rendering/AppDraw/include"
   "${PROJECT_SOURCE_DIR}/Client/RbxGraphics/include"
-  "${PROJECT_SOURCE_DIR}/Client/Network/raknet30/Source"
 )
 
 set(OPENRBX_3RDPARTY_INCLUDE_DIRS
@@ -559,18 +514,15 @@ if (TARGET app)
 endif()
 
 add_engine_library(network
-  SOURCES ${OPENRBX_NETWORK_SOURCES} ${OPENRBX_RAKNET_SOURCES}
+  SOURCES ${OPENRBX_NETWORK_SOURCES}
 )
-
-if (TARGET network AND OPENRBX_RAKNET_SOURCES)
-  set_source_files_properties(${OPENRBX_RAKNET_SOURCES}
-    PROPERTIES COMPILE_DEFINITIONS "_CRT_SECURE_NO_WARNINGS")
-endif()
+target_link_libraries(network PUBLIC enet)
 
 if (WIN32)
   add_engine_library(network_client
     SOURCES ${OPENRBX_NETWORK_CLIENT_SOURCES}
   )
+  target_link_libraries(network_client PUBLIC enet)
   list(REMOVE_ITEM OPENRBX_ENGINE_LIBRARIES network_client)
 endif()
 

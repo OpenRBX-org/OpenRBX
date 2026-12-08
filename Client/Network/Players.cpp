@@ -4,6 +4,7 @@
 #include "network/Client.h"
 #include "network/Server.h"
 #include "network/Streaming.h"
+#include "network/Transport.h"
 #include "reflection/property.h"
 #include "util/Http.h"
 #include "util/standardout.h"
@@ -13,22 +14,20 @@
 #include "v8xml/XmlElement.h"
 #include "v8xml/XmlSerializer.h"
 
-#include <PluginInterface.h>
-#include <RakPeerInterface.h>
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
 
 template <class T>
-class PluginInterfaceAdapter : public PluginInterface
+class TransportPluginAdapter : public RBX::Network::TransportPlugin
 {
 	T* c;
 
 protected:
-	PluginInterfaceAdapter(T* c) : c(c) {}
+	TransportPluginAdapter(T* c) : c(c) {}
 
 public:
-	PluginReceiveResult OnReceive(RakPeerInterface* peer, Packet* packet) override;
+	RBX::Network::PluginReceiveResult onReceive(RBX::Network::Transport* peer, RBX::Network::Packet* packet) override;
 };
 
 namespace RBX::Network {
@@ -43,10 +42,10 @@ static Reflection::PropDescriptor<Players, int> propPlayerMaxCount(
 	"MaxPlayers", "Data", &Players::getMaxPlayers, &Players::setMaxPlayers
 );
 
-class Players::Plugin : public PluginInterfaceAdapter<Players>
+class Players::Plugin : public TransportPluginAdapter<Players>
 {
 public:
-	Plugin(Players* players) : PluginInterfaceAdapter<Players>(players) {}
+	Plugin(Players* players) : TransportPluginAdapter<Players>(players) {}
 };
 
 Reflection::RefPropDescriptor<Players, Player> Players::propLocalPlayer(
@@ -124,16 +123,16 @@ bool Players::canReportAbuse() const
 	return abuseReporter || clientIsPresent(this, true);
 }
 
-void Players::setConnection(RakPeerInterface* peer)
+void Players::setConnection(Transport* peer)
 {
 	if (this->peer) {
-		this->peer->DetachPlugin(plugin.get());
+		this->peer->detachPlugin(plugin.get());
 	}
 
 	this->peer = peer;
 
 	if (peer) {
-		peer->AttachPlugin(plugin.get());
+		peer->attachPlugin(plugin.get());
 	}
 }
 
@@ -314,19 +313,19 @@ void Players::reportAbuse(Player* player, std::string comment)
 		abuseReporter->add(r, chatHistory);
 	}
 	else {
-		StandardOut::singleton()->print(MESSAGE_INFO, "Sending abuse report to game server via Raknet");
+		StandardOut::singleton()->print(MESSAGE_INFO, "Sending abuse report to game server");
 
 		if (!peer) {
 			throw std::runtime_error("Can't report abuse: Not in a networked game");
 		}
 
-		RakNet::BitStream bitStream;
+		BitStream bitStream;
 		bitStream << (unsigned char) ID_REPORT_ABUSE;
 		bitStream << (localPlayer ? localPlayer->getUserID() : 0);
 		bitStream << (player ? player->getUserID() : 0);
 		bitStream << comment;
 
-		peer->Send(&bitStream, HIGH_PRIORITY, RELIABLE, 2, UNASSIGNED_SYSTEM_ADDRESS, true);
+		peer->send(bitStream, HIGH_PRIORITY, RELIABLE, 2, Address(), true);
 	}
 }
 
@@ -341,7 +340,7 @@ void Players::chat(std::string message)
 		throw std::runtime_error("No local Player to chat from");
 	}
 
-	RakNet::BitStream bitStream;
+	BitStream bitStream;
 	bitStream << (unsigned char) ID_CHAT_ALL;
 
 	Guid::Data id;
@@ -351,7 +350,7 @@ void Players::chat(std::string message)
 	bitStream << id.index;
 	bitStream << message;
 
-	peer->Send(&bitStream, MEDIUM_PRIORITY, RELIABLE, 2, UNASSIGNED_SYSTEM_ADDRESS, true);
+	peer->send(bitStream, MEDIUM_PRIORITY, RELIABLE, 2, Address(), true);
 
 	ChatMessage event = {message, localPlayer};
 	Notifier<Players, ChatMessage>::raise(event);
@@ -393,13 +392,13 @@ void Players::addChatMessage(const ChatMessage& message)
 	Player::event_Chatted.fire(message.source.get(), message.message, message.destination);
 }
 
-bool Players::OnReceive(RakPeerInterface* peer, Packet* packet)
+bool Players::onReceive(Transport* peer, Packet* packet)
 {
 	switch (packet->data[0]) {
 	case ID_CHAT_ALL:
 		try {
-			RakNet::BitStream inBitstream(packet->data, packet->length, false);
-			inBitstream.IgnoreBits(8);
+			BitStream inBitstream(packet->data.data(), packet->data.size());
+			inBitstream.ignoreBits(8);
 
 			std::string foo;
 			inBitstream >> foo;
@@ -418,7 +417,7 @@ bool Players::OnReceive(RakPeerInterface* peer, Packet* packet)
 				StandardOut::singleton()->print(
 					MESSAGE_WARNING,
 					"Chat message from unknown Player %s %s",
-					packet->systemAddress.ToString(true),
+					packet->systemAddress.toString().c_str(),
 					message.c_str()
 				);
 			}
@@ -426,9 +425,9 @@ bool Players::OnReceive(RakPeerInterface* peer, Packet* packet)
 				ChatMessage event = {message, shared_from_polymorphic_downcast<Player>(player)};
 				addChatMessage(event);
 
-				peer->Send(
-					reinterpret_cast<const char*>(packet->data),
-					packet->length,
+				peer->send(
+					packet->data.data(),
+					packet->data.size(),
 					MEDIUM_PRIORITY,
 					RELIABLE_ORDERED,
 					2,
@@ -448,8 +447,8 @@ bool Players::OnReceive(RakPeerInterface* peer, Packet* packet)
 	case ID_REPORT_ABUSE:
 		try {
 			if (abuseReporter) {
-				RakNet::BitStream inBitstream(packet->data, packet->length, false);
-				inBitstream.IgnoreBits(8);
+				BitStream inBitstream(packet->data.data(), packet->data.size());
+				inBitstream.ignoreBits(8);
 
 				AbuseReport r;
 
@@ -517,9 +516,12 @@ void Players::onChildAdded(Instance* child)
 } // namespace RBX::Network
 
 template <class T>
-PluginReceiveResult PluginInterfaceAdapter<T>::OnReceive(RakPeerInterface* peer, Packet* packet)
+RBX::Network::PluginReceiveResult TransportPluginAdapter<T>::onReceive(
+	RBX::Network::Transport* peer, RBX::Network::Packet* packet
+)
 {
-	return c->OnReceive(peer, packet) ? RR_CONTINUE_PROCESSING : RR_STOP_PROCESSING_AND_DEALLOCATE;
+	return c->onReceive(peer, packet) ? RBX::Network::RR_CONTINUE_PROCESSING
+									  : RBX::Network::RR_STOP_PROCESSING_AND_DEALLOCATE;
 }
 
 namespace RBX::Network {
