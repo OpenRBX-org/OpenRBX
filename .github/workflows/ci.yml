@@ -101,8 +101,15 @@ jobs:
           path: build/dist/openrbx-*.zip
 
   linux:
-    name: 'GCC (x64)'
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'GCC (x64)',   os: 'ubuntu-24.04',     package: 'linux64' }
+          - { name: 'GCC (ARM64)', os: 'ubuntu-24.04-arm', package: 'linuxarm64' }
     steps:
       - uses: actions/checkout@v6
 
@@ -116,7 +123,7 @@ jobs:
             build/3rdparty/qtbase-build/install
             build/3rdparty/openssl-build/install
             build/3rdparty/curl-build/install
-          key: thirdparty-${{ runner.os }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**') }}
+          key: thirdparty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**') }}
 
       - name: Build
         env:
@@ -129,12 +136,12 @@ jobs:
           cp build/Roblox build/rgmain.so build/rggl.so build/rgpar.so build/libopenal.so.1 build/AppSettings.xml build/ReflectionMetadata.xml build/copyrights.txt build/dist/openrbx/Roblox
           cp -r build/lib build/plugins build/dist/openrbx/Roblox
           cp build/WebService build/libopenal.so.1 build/dist/openrbx/RBXGS
-          tar -C build/dist/openrbx -czf build/dist/openrbx-linux64.tar.gz Roblox RBXGS
+          tar -C build/dist/openrbx -czf build/dist/openrbx-${{ matrix.package }}.tar.gz Roblox RBXGS
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: 'GCC (x64)'
+          name: '${{ matrix.name }}'
           path: build/dist/openrbx-*.tar.gz
 
   release:

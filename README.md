@@ -23,6 +23,7 @@ The client and the RBXGS web service build for Windows and Linux. Other platform
 |----------|-------|-------|
 | Windows (x64) | `Setup.bat` | Needs Visual Studio 2022 or later, Python and Strawberry Perl. |
 | Linux (x64) | `./Setup.sh` | Installs its dependencies with apt or dnf. Tested on Ubuntu 24.04 and Fedora 45. |
+| Linux (ARM64) | `./Setup.sh` | Same dependencies as Linux (x64). Built on Ubuntu 24.04. |
 
 #### Prerequisites (Windows)
 
