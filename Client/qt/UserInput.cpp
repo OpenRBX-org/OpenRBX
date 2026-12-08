@@ -85,7 +85,7 @@ void UserInput::acquireMouse(const G3D::Vector2& position)
 			NativeInput::mapToWindow(m_viewport, m_frame, QPoint(viewport.width() / 2, viewport.height() / 2));
 
 		m_acquirePoint = NativeInput::cursorPosition();
-		m_mouseAcquired = InputDevice::captureMouse(center.x(), center.y());
+		m_mouseAcquired = InputDevice::captureMouse(center.x(), center.y(), reinterpret_cast<void*>(m_viewport));
 
 		if (m_mouseAcquired) {
 			mouseOwner = this;

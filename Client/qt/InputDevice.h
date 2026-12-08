@@ -34,7 +34,7 @@ void open(void* frame);
 void close();
 void pump();
 
-bool captureMouse(int x, int y);
+bool captureMouse(int x, int y, void* viewport);
 void releaseMouse();
 int takeMouseEvents(InputEvent* events, int capacity);
 int peekMouseMotion(InputEvent* events, int capacity);
