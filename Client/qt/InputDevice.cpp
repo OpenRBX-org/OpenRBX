@@ -240,7 +240,7 @@ void pump()
 	SDL_PumpEvents();
 }
 
-bool captureMouse(int x, int y, std::uintptr_t viewport)
+bool captureMouse(int x, int y, void* viewport)
 {
 #ifdef _WIN32
 	SDL_Rect pin = {x, y, 1, 1};
@@ -258,27 +258,18 @@ bool captureMouse(int x, int y, std::uintptr_t viewport)
 		return false;
 	}
 
-	// SDL's X11 backend skips confinement for Qt-owned windows.
-	const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
-	Display* display = x11Display();
-	const Window frame = SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, None);
-	const char empty[] = {0};
-	const Pixmap bitmap = XCreateBitmapFromData(display, frame, empty, 1, 1);
-	XColor black = {};
-	const Cursor cursor = XCreatePixmapCursor(display, bitmap, bitmap, &black, &black, 0, 0);
-	XFreePixmap(display, bitmap);
-	const int result = XGrabPointer(
-		display,
+	Window frame = SDL_GetNumberProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, None);
+	int result = XGrabPointer(
+		x11Display(),
 		frame,
 		False,
 		ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
 		GrabModeAsync,
 		GrabModeAsync,
-		static_cast<Window>(viewport),
-		cursor,
+		static_cast<Window>(reinterpret_cast<std::uintptr_t>(viewport)),
+		None,
 		CurrentTime
 	);
-	XFreeCursor(display, cursor);
 	if (result != GrabSuccess) {
 		SDL_SetWindowRelativeMouseMode(window, false);
 		return false;
