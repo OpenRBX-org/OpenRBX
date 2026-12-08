@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup vcvars
+        if: ${{ matrix.clang-tidy }}
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
@@ -58,7 +59,6 @@ jobs:
         uses: mozilla-actions/sccache-action@v0.0.9
 
       - name: Cache third-party
-        id: thirdparty
         uses: actions/cache@v4
         with:
           path: |
@@ -66,30 +66,21 @@ jobs:
             build/3rdparty/openssl-build/install
             build/3rdparty/curl-build/install
             build/3rdparty/mesa-build/install
-          key: thirdparty-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**', '3rdparty/mesa/**') }}
-
-      - name: Install Mesa build tools
-        if: ${{ steps.thirdparty.outputs.cache-hit != 'true' }}
-        shell: pwsh
-        run: |
-          python -m pip install meson mako packaging pyyaml
-          choco install winflexbison3 -y --no-progress
+          key: thirdparty-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**', '3rdparty/mesa/**', '3rdparty/meson/**', '3rdparty/mako/**', '3rdparty/markupsafe/**', '3rdparty/packaging/**', '3rdparty/pyyaml/**', '3rdparty/winflexbison/**') }}
 
       - name: Build
+        if: ${{ !matrix.clang-tidy }}
         shell: pwsh
         env:
-          SCCACHE_GHA_ENABLED: ${{ !matrix.clang-tidy }}
+          SCCACHE_GHA_ENABLED: true
+        run: .\Setup.bat -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+
+      - name: Build (clang-tidy)
+        if: ${{ matrix.clang-tidy }}
+        shell: pwsh
         run: |
-          $launcher = if ('${{ matrix.clang-tidy }}' -eq 'true') { '' } else { 'sccache' }
-          cmake -S . -B build -G Ninja `
-            -DCMAKE_C_COMPILER=cl `
-            -DCMAKE_CXX_COMPILER=cl `
-            -DCMAKE_C_COMPILER_LAUNCHER="$launcher" `
-            -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher" `
-            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
-            -DCMAKE_BUILD_TYPE=${{ matrix.config }} `
-            -DENABLE_CLANG_TIDY=${{ !!matrix.clang-tidy }}
-          cmake --build build --target ${{ matrix.targets }} -- -k0
+          cmake --preset windows -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DENABLE_CLANG_TIDY=ON
+          cmake --build --preset windows --target ${{ matrix.targets }} -- -k0
 
       - name: Package
         if: ${{ matrix.package }}
@@ -115,17 +106,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 ninja-build libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libxt-dev libxaw7-dev libxxf86vm-dev \
-            libx11-xcb-dev libxcb1-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev \
-            libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev \
-            libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev libcups2-dev \
-            libpipewire-0.3-dev libpulse-dev libasound2-dev libegl-dev libopengl-dev
-
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
@@ -141,14 +121,7 @@ jobs:
       - name: Build
         env:
           SCCACHE_GHA_ENABLED: true
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_C_COMPILER=gcc-14 \
-            -DCMAKE_CXX_COMPILER=g++-14 \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -- -k0
+        run: ./Setup.sh -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Package
         run: |

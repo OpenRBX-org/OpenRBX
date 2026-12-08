@@ -191,11 +191,41 @@ if (WIN32)
   set(OPENRBX_MESA_PREFIX "${OPENRBX_MESA_BINARY_DIR}/install")
 
   if (NOT EXISTS "${OPENRBX_MESA_PREFIX}/lib/libEGL.lib")
-    find_program(MESON_EXECUTABLE meson REQUIRED)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+
+    set(OPENRBX_FLEXBISON_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/winflexbison-build")
+    file(WRITE "${OPENRBX_FLEXBISON_BINARY_DIR}/src/CMakeLists.txt"
+      "cmake_minimum_required(VERSION 3.16)\n"
+      "project(winflexbison C CXX)\n"
+      "add_compile_options(/utf-8)\n"
+      "add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/winflexbison\" winflexbison)\n"
+    )
+    message(STATUS "Building winflexbison in ${OPENRBX_FLEXBISON_BINARY_DIR}")
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -S "${OPENRBX_FLEXBISON_BINARY_DIR}/src" -B "${OPENRBX_FLEXBISON_BINARY_DIR}" -G Ninja
+              -DCMAKE_BUILD_TYPE=Release
+              -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+              -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+      RESULT_VARIABLE result
+    )
+    if (NOT result EQUAL 0)
+      message(FATAL_ERROR "winflexbison configure failed")
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${OPENRBX_FLEXBISON_BINARY_DIR}" --target win_flex win_bison
+                    RESULT_VARIABLE result)
+    if (NOT result EQUAL 0)
+      message(FATAL_ERROR "winflexbison build failed")
+    endif()
+
+    get_filename_component(OPENRBX_PYTHON_DIR "${Python3_EXECUTABLE}" DIRECTORY)
+    file(TO_NATIVE_PATH "${OPENRBX_PYTHON_DIR};${OPENRBX_FLEXBISON_BINARY_DIR}/winflexbison/flex;${OPENRBX_FLEXBISON_BINARY_DIR}/winflexbison/bison" OPENRBX_MESA_PATH)
+    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/mako;${CMAKE_CURRENT_SOURCE_DIR}/markupsafe;${CMAKE_CURRENT_SOURCE_DIR}/packaging;${CMAKE_CURRENT_SOURCE_DIR}/pyyaml" OPENRBX_MESA_PYTHONPATH)
+
     message(STATUS "Building Mesa in ${OPENRBX_MESA_BINARY_DIR}")
     execute_process(
       COMMAND "${CMAKE_COMMAND}" -E env "NINJA=${CMAKE_MAKE_PROGRAM}" PYTHONDONTWRITEBYTECODE=1
-              "${MESON_EXECUTABLE}" setup "${OPENRBX_MESA_BINARY_DIR}" "${OPENRBX_MESA_SOURCE_DIR}"
+              "PATH=${OPENRBX_MESA_PATH};$ENV{PATH}" "PYTHONPATH=${OPENRBX_MESA_PYTHONPATH}"
+              "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/meson/meson.py" setup "${OPENRBX_MESA_BINARY_DIR}" "${OPENRBX_MESA_SOURCE_DIR}"
               --wipe --wrap-mode=nodownload --backend=ninja --buildtype=release --prefix=${OPENRBX_MESA_PREFIX}
               -Db_vscrt=md -Dplatforms=windows -Dgallium-drivers=softpipe -Dvulkan-drivers= -Dllvm=disabled
               -Degl=enabled -Dopengl=true -Dgles1=disabled -Dgles2=disabled -Dglx=disabled -Dgbm=disabled
@@ -212,7 +242,8 @@ if (WIN32)
     endif()
     execute_process(
       COMMAND "${CMAKE_COMMAND}" -E env "NINJA=${CMAKE_MAKE_PROGRAM}" PYTHONDONTWRITEBYTECODE=1
-              "${MESON_EXECUTABLE}" install -C "${OPENRBX_MESA_BINARY_DIR}"
+              "PATH=${OPENRBX_MESA_PATH};$ENV{PATH}" "PYTHONPATH=${OPENRBX_MESA_PYTHONPATH}"
+              "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/meson/meson.py" install -C "${OPENRBX_MESA_BINARY_DIR}"
       RESULT_VARIABLE result
     )
     if (NOT result EQUAL 0)

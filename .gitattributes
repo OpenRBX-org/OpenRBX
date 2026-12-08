@@ -21,3 +21,5 @@ Client/win/ReflectionMetadata.xml -text
 Client/win/copyrights.txt -text
 WebService/WebService.disco -text
 WebService/WebService.htm -text
+/Setup.bat text eol=crlf
+/Setup.sh text eol=lf

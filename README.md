@@ -19,58 +19,38 @@ OpenRBX is a source port of Roblox as it was released in December 2007. It is bu
 
 The client and the RBXGS web service build for Windows and Linux. Other platforms including macOS are planned.
 
-| Platform | Toolchain | Notes |
-|----------|-----------|-------|
-| Windows (x64) | Visual Studio 2022 or later | Builds the client and the RBXGS web service. |
-| Linux (x64) | GCC 14 or later | Builds the client and the RBXGS web service. |
+| Platform | Setup | Notes |
+|----------|-------|-------|
+| Windows (x64) | `Setup.bat` | Needs Visual Studio 2022 or later, Python and Strawberry Perl. |
+| Linux (x64) | `./Setup.sh` | Installs its dependencies with apt or dnf. Tested on Ubuntu 24.04 and Fedora 45. |
 
 #### Prerequisites (Windows)
 
 * [Git](https://git-scm.com/downloads)
 * [Visual Studio](https://visualstudio.microsoft.com/) 2022 or later with the Desktop development with C++ workload
+* [Python](https://www.python.org/downloads/) 3.10 or later, used to build Mesa
 * [Strawberry Perl](https://strawberryperl.com/), used to build OpenSSL
-* [Python](https://www.python.org/) with `pip install meson mako packaging pyyaml` and [WinFlexBison](https://github.com/lexxmark/winflexbison) on the `PATH`, used to build Mesa
 
-#### Building (Windows)
+#### Prerequisites (Linux)
 
-Open an x64 Native Tools Command Prompt from the Visual Studio start menu folder, then:
+* Git
+* `sudo` rights, so `Setup.sh` can install the packages it needs
 
-```bat
-:: Clone the repo
+#### Building
+
+```sh
+# Clone the repo
 git clone https://github.com/OpenRBX-org/OpenRBX.git
 cd OpenRBX
 
-:: Configure and build
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build
+# Windows
+Setup.bat
+
+# Linux
+./Setup.sh
 ```
 
-Once the build completes, the client (`Roblox.exe`) and the RBXGS web service (`WebService.exe`) are in the `build` folder.
-
-#### Building (Linux)
-
-Install Git, CMake, Ninja, Make, Perl, GCC 14 or later and the X11, EGL, GTK 3, WebKitGTK, PipeWire, PulseAudio and ALSA development packages. On Ubuntu 24.04:
-
-```sh
-sudo apt install git cmake ninja-build make perl g++-14 libgl-dev libx11-dev libxext-dev libxrandr-dev \
-  libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libxt-dev libxaw7-dev libxxf86vm-dev \
-  libx11-xcb-dev libxcb1-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev \
-  libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev \
-  libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-  libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev libcups2-dev \
-  libpipewire-0.3-dev libpulse-dev libasound2-dev libegl-dev libopengl-dev
-```
-
-Then:
-
-```sh
-git clone https://github.com/OpenRBX-org/OpenRBX.git
-cd OpenRBX
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build
-```
-
-Once the build completes, the client (`Roblox`) and the RBXGS web service (`WebService`) are in the `build` folder with the libraries they load.
+Once the build completes, the client (`Roblox`) and the RBXGS web service (`WebService`) are in the `build` folder. To rebuild after pulling changes, run the setup script again. Arguments to the script are passed to CMake, for example `Setup.bat -DCMAKE_BUILD_TYPE=Debug`.
 
 ## Contributing
 
