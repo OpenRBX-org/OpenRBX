@@ -1017,7 +1017,8 @@ TextureRef Texture::fromMemory(
         glEnable(target);
         glBindTexture(target, textureID);
         debugAssertGLOk();
-        if (isMipMapformat(interpolate) && hasAutoMipMap() && (numMipMaps == 1)) {
+        const bool autoMipMap = hasAutoMipMap() && (target != GL_TEXTURE_CUBE_MAP_ARB);
+        if (isMipMapformat(interpolate) && autoMipMap && (numMipMaps == 1)) {
             // Enable hardware MIP-map generation.
             // Must enable before setting the level 0 image (we'll set it again
             // in setTexParameters, but that is intended primarily for 
@@ -1044,7 +1045,7 @@ TextureRef Texture::fromMemory(
                     target = cubeFaceTarget[f];
                 }
 
-                if (isMipMapformat(interpolate) && ! hasAutoMipMap() && (numMipMaps == 1)) {
+                if (isMipMapformat(interpolate) && ! autoMipMap && (numMipMaps == 1)) {
 
                     debugAssertM((bytesFormat->compressed == false), "Cannot manually generate Mip-Maps for compressed textures.");
 
