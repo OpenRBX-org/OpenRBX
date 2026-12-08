@@ -308,11 +308,11 @@ std::string ThumbnailGenerator::clickTexture(std::string textureId, std::string 
 			renderDevice.setProjectionMatrix(G3D::Matrix4::orthogonalProjection(0, cx, 0, cy, -1, 1));
 
 			{
-				RBX::AdornG3D adorn(&renderDevice);
-				RBX::GuiDrawImage image;
-				if (image.setImage(&adorn, RBX::TextureId(textureId))) {
-					RBX::Rect rect(0, 0, cx, cy);
-					image.render2d(&adorn, true, rect, RBX::Widget::NOTHING);
+				RBX::AdornG3D a(&renderDevice);
+				RBX::GuiDrawImage di;
+				if (di.setImage(&a, RBX::TextureId(textureId))) {
+					RBX::Rect r(0, 0, cx, cy);
+					di.render2d(&a, true, r, RBX::Widget::NOTHING);
 				}
 			}
 
@@ -325,22 +325,22 @@ std::string ThumbnailGenerator::clickTexture(std::string textureId, std::string 
 		}
 
 		int size = binaryOutput.size();
-		std::string data;
-		data.resize(size);
-		memcpy(const_cast<char*>(data.c_str()), binaryOutput.getCArray(), size);
+		std::string result;
+		result.resize(size);
+		memcpy(const_cast<char*>(result.c_str()), binaryOutput.getCArray(), size);
 
-		std::stringstream stream;
+		std::stringstream encodedResult;
 
-		std::ostreambuf_iterator<char> out(stream);
+		std::ostreambuf_iterator<char> _Out(encodedResult);
 		int state = 0;
-		base64<char>().put(data.begin(), data.end(), out, state, base64<char>::noline());
+		base64<char>().put(result.begin(), result.end(), _Out, state, base64<char>::noline());
 
 		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "ThumbnailGenerator::click() success");
 
-		return stream.str();
+		return encodedResult.str();
 	}
-	catch (std::exception& e) {
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, e.what());
+	catch (std::exception& exp) {
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp.what());
 		throw;
 	}
 }
@@ -367,22 +367,22 @@ std::string ThumbnailGenerator::click(std::string fileType, int cx, int cy, bool
 		doClick(fileType, cx, cy, hideSky, &binaryOutput);
 
 		int size = binaryOutput.size();
-		std::string data;
-		data.resize(size);
-		memcpy(const_cast<char*>(data.c_str()), binaryOutput.getCArray(), size);
+		std::string result;
+		result.resize(size);
+		memcpy(const_cast<char*>(result.c_str()), binaryOutput.getCArray(), size);
 
-		std::stringstream stream;
+		std::stringstream encodedResult;
 
-		std::ostreambuf_iterator<char> out(stream);
+		std::ostreambuf_iterator<char> _Out(encodedResult);
 		int state = 0;
-		base64<char>().put(data.begin(), data.end(), out, state, base64<char>::noline());
+		base64<char>().put(result.begin(), result.end(), _Out, state, base64<char>::noline());
 
 		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "ThumbnailGenerator::click() success");
 
-		return stream.str();
+		return encodedResult.str();
 	}
-	catch (std::exception& e) {
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, e.what());
+	catch (std::exception& exp) {
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp.what());
 		throw;
 	}
 }
@@ -444,7 +444,7 @@ void ThumbnailGenerator::doClick(std::string fileType, int cx, int cy, bool hide
 	if (s != 1.0) {
 		G3D::uint8 L[256];
 		for (int i = 255; i >= 0; --i) {
-			L[i] = G3D::iMin(G3D::iRound(i * s), 255);
+			L[i] = G3D::iMin(255, G3D::iRound(i * s));
 		}
 
 		int N = context.image.width * context.image.height * context.image.channels;

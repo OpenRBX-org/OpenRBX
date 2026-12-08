@@ -291,7 +291,8 @@ void Rocket::computeForce(float dt, bool throttling)
 		Body* root = body->getRoot();
 
 		Vector3 targetDir = targetPos.direction();
-		Vector3 pAccel = targetPos * kThrustP;
+		Vector3 pAccel;
+		pAccel = targetPos * kThrustP;
 
 		Vector3 force = pAccel * root->getBranchMass();
 

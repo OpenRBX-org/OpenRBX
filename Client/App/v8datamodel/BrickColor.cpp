@@ -314,8 +314,8 @@ BrickColor BrickColor::closest(G3D::Color4 color)
 	float closestDistance = 10000.0f;
 	Number result = lego_194;
 
-	std::map<Number, G3D::Color4>::const_iterator iter = BrickMap::singleton().map2.begin();
-	std::map<Number, G3D::Color4>::const_iterator end = BrickMap::singleton().map2.end();
+	std::map<Number, G3D::Color4>::iterator iter = BrickMap::singleton().map2.begin();
+	std::map<Number, G3D::Color4>::iterator end = BrickMap::singleton().map2.end();
 
 	while (iter != end) {
 		float distance = fabs(iter->second.r - color.r);

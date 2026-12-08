@@ -58,7 +58,7 @@ void VerbContainer::setVerbParent(VerbContainer* parent)
 
 Verb* VerbContainer::getVerb(const Name& name)
 {
-	if (name != Name::getNullName()) {
+	if (Name::getNullName() != name) {
 		std::map<const Name*, Verb*>::iterator iter = verbs.find(&name);
 		if (iter != verbs.end()) {
 			return iter->second;
