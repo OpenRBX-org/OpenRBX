@@ -279,7 +279,8 @@ void CRobloxWnd::resizeEvent(QResizeEvent* event)
 {
 	QWidget::resizeEvent(event);
 	if (m_created) {
-		OnSize(event->size().width(), event->size().height());
+		QSize nativeSize = event->size() * devicePixelRatioF();
+		OnSize(nativeSize.width(), nativeSize.height());
 	}
 }
 
@@ -309,7 +310,7 @@ void CRobloxWnd::processMouse(RBX::UIEvent::EventType eventType, QMouseEvent* ev
 			m_glWindow->makeCurrent();
 		}
 		if (m_userInput && eventType != RBX::UIEvent::NO_EVENT) {
-			QPointF position = event->position();
+			QPointF position = event->position() * devicePixelRatioF();
 			m_userInput->mouseMessage(eventType, G3D::Vector2(position.x(), position.y()));
 		}
 		update();
@@ -369,7 +370,7 @@ void CRobloxWnd::wheelEvent(QWheelEvent* event)
 			m_glWindow->makeCurrent();
 		}
 		if (m_userInput) {
-			QPointF position = event->position();
+			QPointF position = event->position() * devicePixelRatioF();
 			m_userInput->mouseWheel(event->angleDelta().y() > 0, G3D::Vector2(position.x(), position.y()));
 		}
 		update();
@@ -765,8 +766,9 @@ bool CRobloxWnd::create()
 	int cx = rect.right - rect.left;
 #else
 	winId();
-	int cy = height();
-	int cx = width();
+	QSize nativeSize = size() * devicePixelRatioF();
+	int cy = nativeSize.height();
+	int cx = nativeSize.width();
 #endif
 
 	try {
@@ -796,7 +798,7 @@ bool CRobloxWnd::create()
 	idleWindows.insert(this);
 	m_created = true;
 #ifndef _WIN32
-	OnSize(width(), height());
+	OnSize(cx, cy);
 #endif
 	return true;
 }
