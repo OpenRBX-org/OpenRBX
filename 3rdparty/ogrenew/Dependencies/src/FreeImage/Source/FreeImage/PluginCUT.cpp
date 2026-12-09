@@ -134,13 +134,16 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 		int i = 0, k = 0;
 		int pitch = FreeImage_GetPitch(dib);
 		int size = header.width * header.height;
+		int line = header.height - 1;
 		BYTE count = 0, run = 0;
 
 		while (i < size) {
-			io->read_proc(&count, 1, sizeof(BYTE), handle);
+			if (io->read_proc(&count, 1, sizeof(BYTE), handle) != 1)
+				break;
 
 			if (count == 0) {
 				k = 0;
+				line--;
 				bits -= pitch;
 
 				// paint shop pro adds two useless bytes here...
@@ -149,6 +152,11 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				io->read_proc(&count, 1, sizeof(BYTE), handle);
 
 				continue;
+			}
+
+			if ((line < 0) || (k + (count & 0x7F) > header.width)) {
+				FreeImage_Unload(dib);
+				return NULL;
 			}
 
 			if (count & 0x80) {

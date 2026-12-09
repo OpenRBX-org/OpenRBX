@@ -186,6 +186,9 @@ LoadPSDRGB(FreeImageIO *io, fi_handle handle, int width, int height, int channel
 
 	FIBITMAP *dib = FreeImage_Allocate(width, height, 32, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK);
 
+	if (dib == NULL)
+		return NULL;
+
 	// finally, read the image data.
 
 	if (compression) {

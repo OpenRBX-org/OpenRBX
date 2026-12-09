@@ -391,6 +391,8 @@ static FIBITMAP *
 LoadRGB (DDSURFACEDESC2 &desc, FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 	int width = (int)desc.dwWidth & ~3;
 	int height = (int)desc.dwHeight & ~3;
+	if ((width < 0) || (height < 0))
+		return NULL;
 	int bpp = (int)desc.ddpfPixelFormat.dwRGBBitCount;
 	
 	// allocate a new dib
@@ -398,6 +400,10 @@ LoadRGB (DDSURFACEDESC2 &desc, FreeImageIO *io, fi_handle handle, int page, int 
 		desc.ddpfPixelFormat.dwGBitMask, desc.ddpfPixelFormat.dwBBitMask);
 	if (dib == NULL)
 		return NULL;
+	if (FreeImage_GetBPP(dib) != (unsigned)bpp) {
+		FreeImage_Unload(dib);
+		return NULL;
+	}
 
 #ifdef FREEIMAGE_BIGENDIAN
 		// Calculate the number of bytes per pixel (3 for 24-bit or 4 for 32-bit)
@@ -488,6 +494,8 @@ static FIBITMAP *
 LoadDXT (int type, DDSURFACEDESC2 &desc, FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 	int width = (int)desc.dwWidth & ~3;
 	int height = (int)desc.dwHeight & ~3;
+	if ((width < 0) || (height < 0))
+		return NULL;
 
 	// allocate a 32-bit dib
 	FIBITMAP *dib = FreeImage_Allocate (width, height, 32, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK);

@@ -217,7 +217,7 @@ int Bridge<G3D::Vector3, 1>::on_index(const G3D::Vector3& value, const char* nam
 	}
 
 	if (strcmp(name, "lerp") == 0) {
-		lua_pushcclosure(L, lerp, 0);
+		lua_pushcclosure(L, lerp, "lerp", 0);
 		return 1;
 	}
 
@@ -669,55 +669,55 @@ int Bridge<G3D::CoordinateFrame, 1>::on_index(const G3D::CoordinateFrame& value,
 
 	if (strcmp(name, "inverse") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_inverse, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_inverse, "inverse", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "toWorldSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_toWorldSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_toWorldSpace, "toWorldSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "toObjectSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_toObjectSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_toObjectSpace, "toObjectSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "pointToWorldSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_pointToWorldSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_pointToWorldSpace, "pointToWorldSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "pointToObjectSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_pointToObjectSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_pointToObjectSpace, "pointToObjectSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "vectorToWorldSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_vectorToWorldSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_vectorToWorldSpace, "vectorToWorldSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "vectorToObjectSpace") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_vectorToObjectSpace, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_vectorToObjectSpace, "vectorToObjectSpace", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "toEulerAnglesXYZ") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_toEulerAnglesXYZ, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_toEulerAnglesXYZ, "toEulerAnglesXYZ", 1);
 		return 1;
 	}
 
 	if (strcmp(name, "components") == 0) {
 		lua_pushvalue(L, -1);
-		lua_pushcclosure(L, CoordinateFrameBridge::on_components, 1);
+		lua_pushcclosure(L, CoordinateFrameBridge::on_components, "components", 1);
 		return 1;
 	}
 
@@ -767,14 +767,6 @@ template void Bridge<G3D::Vector3, 1>::on_newindex(G3D::Vector3& value, const ch
 template void Bridge<RBX::BrickColor, 1>::on_newindex(RBX::BrickColor& value, const char* name, lua_State* L);
 
 template void Bridge<G3D::CoordinateFrame, 1>::on_newindex(G3D::CoordinateFrame& value, const char* name, lua_State* L);
-
-template int Bridge<G3D::CoordinateFrame, 1>::on_gc(lua_State* L);
-
-template int Bridge<G3D::Vector3, 1>::on_gc(lua_State* L);
-
-template int Bridge<G3D::Color3, 1>::on_gc(lua_State* L);
-
-template int Bridge<RBX::BrickColor, 1>::on_gc(lua_State* L);
 
 template int Bridge<G3D::CoordinateFrame, 1>::on_index(lua_State* L);
 

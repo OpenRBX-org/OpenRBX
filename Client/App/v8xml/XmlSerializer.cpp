@@ -38,7 +38,7 @@ bool endsWithClose(const std::string& test)
 
 void TextXmlParser::skipWhitespace()
 {
-	while (whitespaces[(char) buffer->sgetc()]) {
+	while (whitespaces[(unsigned char) buffer->sgetc()]) {
 		buffer->sbumpc();
 	}
 }
@@ -84,10 +84,14 @@ std::string TextXmlParser::readTag()
 
 	std::string result;
 	result += '<';
+	int next;
 	do {
-		c = buffer->sbumpc();
-		result += c;
-	} while (c != '>');
+		next = buffer->sbumpc();
+		if (next == EOF) {
+			throw std::runtime_error("Expected '>' but got EOF in Xml stream");
+		}
+		result += (char) next;
+	} while (next != '>');
 	return result;
 }
 
@@ -138,7 +142,11 @@ std::string TextXmlParser::readText(bool decode)
 	skipWhitespace();
 
 	std::string result;
-	while ((char) buffer->sgetc() != '<') {
+	int next;
+	while ((next = buffer->sgetc()) != '<') {
+		if (next == EOF) {
+			throw std::runtime_error("Expected '<' but got EOF in Xml stream");
+		}
 		result += (char) buffer->sbumpc();
 	}
 
@@ -152,12 +160,12 @@ std::string TextXmlParser::readText(bool decode)
 std::string TextXmlParser::removeTag(const std::string& contents, int& index)
 {
 	unsigned int start = 0;
-	while (whitespaces[contents[start]] && start < contents.size()) {
+	while (whitespaces[(unsigned char) contents[start]] && start < contents.size()) {
 		start++;
 	}
 
 	unsigned int end = start;
-	while (!whitespaces[contents[end]] && end < contents.size()) {
+	while (!whitespaces[(unsigned char) contents[end]] && end < contents.size()) {
 		end++;
 	}
 
@@ -169,7 +177,7 @@ std::string TextXmlParser::removeTag(const std::string& contents, int& index)
 std::string TextXmlParser::findNextToken(const std::string& contents, int& index)
 {
 	unsigned int start = index;
-	while (start < contents.size() && whitespaces[contents[start]]) {
+	while (start < contents.size() && whitespaces[(unsigned char) contents[start]]) {
 		start++;
 	}
 
@@ -179,7 +187,7 @@ std::string TextXmlParser::findNextToken(const std::string& contents, int& index
 		if (contents[end] == '"') {
 			inQuotes = !inQuotes;
 		}
-		else if (!inQuotes && whitespaces[contents[end]]) {
+		else if (!inQuotes && whitespaces[(unsigned char) contents[end]]) {
 			break;
 		}
 	}

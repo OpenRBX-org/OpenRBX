@@ -98,23 +98,16 @@ protected:
 	void onEvent(const RunService* source, Heartbeat event) override;
 
 private:
-	static void sandboxThread(lua_State* thread);
+	friend void Lua::deferDestruction(lua_State* L, std::shared_ptr<void> object);
+
+	void sandboxThread(lua_State* thread, Security::Identities identity);
 	static void setThreadIdentity(lua_State* thread, Security::Identities identity);
 
-	static Security::Identities getThreadIdentity(lua_State* thread)
-	{
-		lua_pushlightuserdata(thread, (void*) 0x54);
-		lua_gettable(thread, LUA_GLOBALSINDEX);
+	static Security::Identities getThreadIdentity(lua_State* thread) { return Lua::ThreadData::get(thread)->identity; }
 
-		if (!lua_isnumber(thread, -1)) {
-			return Security::Anonymous;
-		}
-
-		Security::Identities identity = static_cast<Security::Identities>(lua_tointeger(thread, -1));
-		lua_settop(thread, -2);
-
-		return identity;
-	}
+	static void onUserThread(lua_State* parent, lua_State* thread);
+	static void onPreResume(lua_State* thread);
+	static int indexString(lua_State* L);
 
 	static int print(lua_State* L);
 	static int tick(lua_State* L);
@@ -133,11 +126,19 @@ private:
 	void onChangedScriptEnabled(const Reflection::PropertyDescriptor&);
 
 	void disassociateState(Script* script);
+	void openLibraries(lua_State* thread);
+	void openTrustedGlobals();
+	void releaseGarbage();
 	void openState();
 	void startScript(std::shared_ptr<Script> script);
 	void startPendingScripts();
 
 	lua_State* globalState;
+	unsigned int threadCount;
+	int trustedGlobals;
+	lua_State* runningThread;
+	std::vector<std::shared_ptr<void>> garbage;
+	std::vector<std::weak_ptr<Lua::ThreadRef::Node>> scriptNodes;
 	Lua::ThreadRef commandLineSandbox;
 	std::set<Script*> scripts;
 	std::chrono::steady_clock::time_point nextPendingScripts;

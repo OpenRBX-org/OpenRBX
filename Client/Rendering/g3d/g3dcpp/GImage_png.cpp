@@ -9,7 +9,8 @@
 #include "G3D/BinaryInput.h"
 #include "G3D/BinaryOutput.h"
 #include "G3D/Log.h"
-#include "../png/png.h"
+#include <png.h>
+#include <limits.h>
 
 namespace G3D {
 
@@ -21,11 +22,14 @@ static void png_read_data(
     png_size_t length) {
 
 
-    debugAssert( png_ptr->io_ptr != NULL );
-    debugAssert( length >= 0 );
+    debugAssert( png_get_io_ptr(png_ptr) != NULL );
     debugAssert( data != NULL );
 
-    ((BinaryInput*)png_ptr->io_ptr)->readBytes(length, data);
+    BinaryInput* input = (BinaryInput*)png_get_io_ptr(png_ptr);
+    if (input->getPosition() + (int64)length > input->getLength()) {
+        png_error(png_ptr, "Unexpected end of PNG data.");
+    }
+    input->readBytes(length, data);
 }
 
 //libpng required function signature
@@ -33,10 +37,10 @@ static void png_write_data(png_structp png_ptr,
     png_bytep data,
     png_size_t length) {
 
-    debugAssert( png_ptr->io_ptr != NULL );
+    debugAssert( png_get_io_ptr(png_ptr) != NULL );
     debugAssert( data != NULL );
 
-    ((BinaryOutput*)png_ptr->io_ptr)->writeBytes(data, length);
+    ((BinaryOutput*)png_get_io_ptr(png_ptr))->writeBytes(data, length);
 }
 
 //libpng required function signature
@@ -71,7 +75,7 @@ void GImage::encodePNG(
 
     debugAssert( channels == 1 || channels == 3 || channels == 4 );
 
-    if ((png_uint_32)this->height > PNG_UINT_32_MAX/png_sizeof(png_bytep))
+    if ((png_uint_32)this->height > PNG_UINT_32_MAX/sizeof(png_bytep))
         throw GImage::Error("Unsupported PNG height.", out.getFilename());
 
     out.setEndian(G3D_LITTLE_ENDIAN);
@@ -154,81 +158,89 @@ void GImage::decodePNG(
         throw GImage::Error("Unable to initialize PNG decoder.", input.getFilename());
     }
 
-    //now that the libpng structures are setup, change the error handlers and read routines
-    //to use G3D functions so that BinaryInput can be used.
+    try {
+        //now that the libpng structures are setup, change the error handlers and read routines
+        //to use G3D functions so that BinaryInput can be used.
 
-    png_set_read_fn(png_ptr, (png_voidp)&input, png_read_data);
-    
-    //read in sequentially so that three copies of the file are not in memory at once
-    png_read_info(png_ptr, info_ptr);
+        png_set_read_fn(png_ptr, (png_voidp)&input, png_read_data);
 
-    png_uint_32 png_width, png_height;
-    int bit_depth, color_type, interlace_type;
-    //this will validate the data it extracts from info_ptr
-    png_get_IHDR(png_ptr, info_ptr, &png_width, &png_height, &bit_depth, &color_type,
-       &interlace_type, int_p_NULL, int_p_NULL);
+        //read in sequentially so that three copies of the file are not in memory at once
+        png_read_info(png_ptr, info_ptr);
 
-    if (color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
-        png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
-        throw GImage::Error("Unsupported PNG color type - PNG_COLOR_TYPE_GRAY_ALPHA.", input.getFilename());
-    }
+        png_uint_32 png_width, png_height;
+        int bit_depth, color_type, interlace_type;
+        //this will validate the data it extracts from info_ptr
+        png_get_IHDR(png_ptr, info_ptr, &png_width, &png_height, &bit_depth, &color_type,
+           &interlace_type, NULL, NULL);
 
-    this->width = png_width;
-    this->height = png_height;
-
-    //swap bytes of 16 bit files to least significant byte first
-    png_set_swap(png_ptr);
-
-    png_set_strip_16(png_ptr);
-
-    //Expand paletted colors into true RGB triplets
-    if (color_type == PNG_COLOR_TYPE_PALETTE) {
-        png_set_palette_to_rgb(png_ptr);
-    }
-
-    //Expand grayscale images to the full 8 bits from 1, 2, or 4 bits/pixel
-    if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) {
-        png_set_gray_1_2_4_to_8(png_ptr);
-    }
-
-    //Expand paletted or RGB images with transparency to full alpha channels
-    //so the data will be available as RGBA quartets.
-    if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) {
-        png_set_tRNS_to_alpha(png_ptr);
-    }
-
-    // Fix sub-8 bit_depth to 8bit
-    if (bit_depth < 8) {
-        png_set_packing(png_ptr);
-    }
-
-    if (color_type == PNG_COLOR_TYPE_RGBA) {
-        this->channels = 4;
-        this->_byte = (uint8*)System::malloc(width * height * 4);
-    } else if ((color_type == PNG_COLOR_TYPE_RGB) || 
-               (color_type == PNG_COLOR_TYPE_PALETTE)) {
-        this->channels = 3;
-        this->_byte = (uint8*)System::malloc(width * height * 3);
-    } else if (color_type == PNG_COLOR_TYPE_GRAY) {
-        this->channels = 1;
-        this->_byte = (uint8*)System::malloc(width * height);
-    } else {
-        throw GImage::Error("Unsupported PNG bit-depth or type.", input.getFilename());
-    }
-
-    //since we are reading row by row, required to handle interlacing
-    uint32 number_passes = png_set_interlace_handling(png_ptr);
-
-    png_read_update_info(png_ptr, info_ptr);
-
-    for (uint32 pass = 0; pass < number_passes; ++pass) {
-        for (uint32 y = 0; y < (uint32)height; ++y) {
-            png_bytep rowPointer = &this->_byte[width * this->channels * y]; 
-            png_read_rows(png_ptr, &rowPointer, png_bytepp_NULL, 1);
+        if (color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
+            throw GImage::Error("Unsupported PNG color type - PNG_COLOR_TYPE_GRAY_ALPHA.", input.getFilename());
         }
-    }
 
-    png_read_end(png_ptr, info_ptr);
+        //swap bytes of 16 bit files to least significant byte first
+        png_set_swap(png_ptr);
+
+        png_set_strip_16(png_ptr);
+
+        //Expand paletted colors into true RGB triplets
+        if (color_type == PNG_COLOR_TYPE_PALETTE) {
+            png_set_palette_to_rgb(png_ptr);
+        }
+
+        //Expand grayscale images to the full 8 bits from 1, 2, or 4 bits/pixel
+        if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) {
+            png_set_expand_gray_1_2_4_to_8(png_ptr);
+        }
+
+        //Expand images with transparency to full alpha channels
+        //so the data will be available as RGBA quartets.
+        if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) {
+            png_set_tRNS_to_alpha(png_ptr);
+            if (color_type == PNG_COLOR_TYPE_GRAY) {
+                png_set_gray_to_rgb(png_ptr);
+            }
+        }
+
+        // Fix sub-8 bit_depth to 8bit
+        if (bit_depth < 8) {
+            png_set_packing(png_ptr);
+        }
+
+        //since we are reading row by row, required to handle interlacing
+        uint32 number_passes = png_set_interlace_handling(png_ptr);
+
+        png_read_update_info(png_ptr, info_ptr);
+
+        int png_channels = png_get_channels(png_ptr, info_ptr);
+        if (png_channels != 1 && png_channels != 3 && png_channels != 4) {
+            throw GImage::Error("Unsupported PNG bit-depth or type.", input.getFilename());
+        }
+
+        size_t rowBytes = png_get_rowbytes(png_ptr, info_ptr);
+        if (rowBytes != (size_t)png_width * png_channels || rowBytes > INT_MAX / png_height) {
+            throw GImage::Error("Unsupported PNG size.", input.getFilename());
+        }
+
+        this->width = png_width;
+        this->height = png_height;
+        this->channels = png_channels;
+        this->_byte = (uint8*)System::malloc(rowBytes * png_height);
+        if (!this->_byte) {
+            throw GImage::Error("Out of memory decoding PNG.", input.getFilename());
+        }
+
+        for (uint32 pass = 0; pass < number_passes; ++pass) {
+            for (uint32 y = 0; y < png_height; ++y) {
+                png_bytep rowPointer = &this->_byte[rowBytes * y];
+                png_read_rows(png_ptr, &rowPointer, NULL, 1);
+            }
+        }
+
+        png_read_end(png_ptr, info_ptr);
+    } catch (...) {
+        png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
+        throw;
+    }
 
     png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
 }

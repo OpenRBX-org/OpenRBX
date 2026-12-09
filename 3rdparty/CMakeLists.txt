@@ -142,6 +142,32 @@ target_compile_definitions(stb_vorbis PUBLIC STB_VORBIS_NO_STDIO STB_VORBIS_NO_P
 add_subdirectory(enet EXCLUDE_FROM_ALL)
 target_include_directories(enet PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/enet/include")
 
+set(LUAU "${CMAKE_CURRENT_SOURCE_DIR}/luau")
+file(GLOB OPENRBX_LUAU_SOURCES
+  "${LUAU}/Common/src/*.cpp"
+  "${LUAU}/Ast/src/*.cpp"
+  "${LUAU}/Bytecode/src/*.cpp"
+  "${LUAU}/Compiler/src/*.cpp"
+  "${LUAU}/VM/src/*.cpp"
+)
+add_library(luau STATIC ${OPENRBX_LUAU_SOURCES})
+target_include_directories(luau PUBLIC
+  "${LUAU}/Common/include"
+  "${LUAU}/Ast/include"
+  "${LUAU}/Bytecode/include"
+  "${LUAU}/Compiler/include"
+  "${LUAU}/VM/include"
+)
+target_include_directories(luau PRIVATE "${LUAU}/VM/src")
+set_target_properties(luau PROPERTIES CXX_STANDARD 17 CXX_CLANG_TIDY "")
+if (MSVC)
+  target_compile_options(luau PRIVATE /O2 /EHsc)
+  target_compile_definitions(luau PRIVATE _CRT_SECURE_NO_WARNINGS)
+  set_source_files_properties("${LUAU}/VM/src/lvmexecute.cpp" PROPERTIES COMPILE_OPTIONS /d2ssa-pre-)
+else()
+  target_compile_options(luau PRIVATE -fno-math-errno)
+endif()
+
 if (MSVC)
   set(CMAKE_CXX_FLAGS "/nologo")
   set(CMAKE_C_FLAGS "/nologo")
@@ -151,9 +177,178 @@ if (MSVC)
   set(CMAKE_C_FLAGS_RELEASE "")
 endif()
 
+set(ZLIB "${CMAKE_CURRENT_SOURCE_DIR}/zlib")
+set(LIBPNG "${CMAKE_CURRENT_SOURCE_DIR}/qtbase/src/3rdparty/libpng")
+set(LIBJPEG "${CMAKE_CURRENT_SOURCE_DIR}/qtbase/src/3rdparty/libjpeg/src")
+set(LIBTIFF "${CMAKE_CURRENT_SOURCE_DIR}/libtiff")
+
+file(GLOB OPENRBX_ZLIB_SOURCES "${ZLIB}/*.c")
+file(GLOB OPENRBX_LIBTIFF_SOURCES "${LIBTIFF}/*.c")
+set(OPENRBX_LIBPNG_SOURCES
+  "${LIBPNG}/png.c"
+  "${LIBPNG}/pngerror.c"
+  "${LIBPNG}/pngget.c"
+  "${LIBPNG}/pngmem.c"
+  "${LIBPNG}/pngpread.c"
+  "${LIBPNG}/pngread.c"
+  "${LIBPNG}/pngrio.c"
+  "${LIBPNG}/pngrtran.c"
+  "${LIBPNG}/pngrutil.c"
+  "${LIBPNG}/pngset.c"
+  "${LIBPNG}/pngtrans.c"
+  "${LIBPNG}/pngwio.c"
+  "${LIBPNG}/pngwrite.c"
+  "${LIBPNG}/pngwtran.c"
+  "${LIBPNG}/pngwutil.c"
+)
+set(OPENRBX_LIBJPEG16_SOURCES
+  "${LIBJPEG}/jcapistd.c"
+  "${LIBJPEG}/jccolor.c"
+  "${LIBJPEG}/jcdiffct.c"
+  "${LIBJPEG}/jclossls.c"
+  "${LIBJPEG}/jcmainct.c"
+  "${LIBJPEG}/jcprepct.c"
+  "${LIBJPEG}/jcsample.c"
+  "${LIBJPEG}/jdapistd.c"
+  "${LIBJPEG}/jdcolor.c"
+  "${LIBJPEG}/jddiffct.c"
+  "${LIBJPEG}/jdlossls.c"
+  "${LIBJPEG}/jdmainct.c"
+  "${LIBJPEG}/jdpostct.c"
+  "${LIBJPEG}/jdsample.c"
+  "${LIBJPEG}/jutils.c"
+)
+set(OPENRBX_LIBJPEG12_SOURCES
+  ${OPENRBX_LIBJPEG16_SOURCES}
+  "${LIBJPEG}/jccoefct.c"
+  "${LIBJPEG}/jcdctmgr.c"
+  "${LIBJPEG}/jdcoefct.c"
+  "${LIBJPEG}/jddctmgr.c"
+  "${LIBJPEG}/jdmerge.c"
+  "${LIBJPEG}/jfdctfst.c"
+  "${LIBJPEG}/jfdctint.c"
+  "${LIBJPEG}/jidctflt.c"
+  "${LIBJPEG}/jidctfst.c"
+  "${LIBJPEG}/jidctint.c"
+  "${LIBJPEG}/jidctred.c"
+  "${LIBJPEG}/jquant1.c"
+  "${LIBJPEG}/jquant2.c"
+)
+set(OPENRBX_LIBJPEG_SOURCES
+  ${OPENRBX_LIBJPEG12_SOURCES}
+  "${LIBJPEG}/jaricom.c"
+  "${LIBJPEG}/jcapimin.c"
+  "${LIBJPEG}/jcarith.c"
+  "${LIBJPEG}/jchuff.c"
+  "${LIBJPEG}/jcicc.c"
+  "${LIBJPEG}/jcinit.c"
+  "${LIBJPEG}/jclhuff.c"
+  "${LIBJPEG}/jcmarker.c"
+  "${LIBJPEG}/jcmaster.c"
+  "${LIBJPEG}/jcomapi.c"
+  "${LIBJPEG}/jcparam.c"
+  "${LIBJPEG}/jcphuff.c"
+  "${LIBJPEG}/jctrans.c"
+  "${LIBJPEG}/jdapimin.c"
+  "${LIBJPEG}/jdarith.c"
+  "${LIBJPEG}/jdatadst.c"
+  "${LIBJPEG}/jdatasrc.c"
+  "${LIBJPEG}/jdhuff.c"
+  "${LIBJPEG}/jdicc.c"
+  "${LIBJPEG}/jdinput.c"
+  "${LIBJPEG}/jdlhuff.c"
+  "${LIBJPEG}/jdmarker.c"
+  "${LIBJPEG}/jdmaster.c"
+  "${LIBJPEG}/jdphuff.c"
+  "${LIBJPEG}/jdtrans.c"
+  "${LIBJPEG}/jerror.c"
+  "${LIBJPEG}/jfdctflt.c"
+  "${LIBJPEG}/jmemmgr.c"
+  "${LIBJPEG}/jmemnobs.c"
+  "${LIBJPEG}/jpeg_nbits.c"
+)
+
+add_library(zlib STATIC ${OPENRBX_ZLIB_SOURCES})
+target_include_directories(zlib PUBLIC "${ZLIB}")
+if (NOT WIN32)
+  target_compile_definitions(zlib PUBLIC HAVE_UNISTD_H)
+endif()
+
+add_library(libpng STATIC ${OPENRBX_LIBPNG_SOURCES})
+target_include_directories(libpng PUBLIC "${LIBPNG}")
+target_compile_definitions(libpng PRIVATE PNG_ARM_NEON_OPT=0 PNG_POWERPC_VSX_OPT=0 PUBLIC PNG_IMPEXP=)
+target_link_libraries(libpng PUBLIC zlib)
+
+add_library(libjpeg12 OBJECT ${OPENRBX_LIBJPEG12_SOURCES})
+add_library(libjpeg16 OBJECT ${OPENRBX_LIBJPEG16_SOURCES})
+target_compile_definitions(libjpeg12 PRIVATE BITS_IN_JSAMPLE=12)
+target_compile_definitions(libjpeg16 PRIVATE BITS_IN_JSAMPLE=16)
+add_library(libjpeg STATIC ${OPENRBX_LIBJPEG_SOURCES} $<TARGET_OBJECTS:libjpeg12> $<TARGET_OBJECTS:libjpeg16>)
+target_include_directories(libjpeg PUBLIC "${LIBJPEG}")
+
+set(TIFF_INT8_T int8_t)
+set(TIFF_INT16_T int16_t)
+set(TIFF_INT32_T int32_t)
+set(TIFF_INT64_T int64_t)
+set(TIFF_UINT8_T uint8_t)
+set(TIFF_UINT16_T uint16_t)
+set(TIFF_UINT32_T uint32_t)
+set(TIFF_UINT64_T uint64_t)
+if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(TIFF_SSIZE_T int64_t)
+else()
+  set(TIFF_SSIZE_T int32_t)
+endif()
+set(SIZEOF_SIZE_T ${CMAKE_SIZEOF_VOID_P})
+set(HOST_BIG_ENDIAN 0)
+set(WORDS_BIGENDIAN 0)
+set(HAVE_DECL_OPTARG 0)
+set(HAVE_IEEEFP 1)
+set(HAVE_ASSERT_H 1)
+set(HAVE_FCNTL_H 1)
+set(HAVE_SYS_TYPES_H 1)
+if (WIN32)
+  set(HAVE_IO_H 1)
+else()
+  set(HAVE_UNISTD_H 1)
+  set(HAVE_STRINGS_H 1)
+endif()
+set(CCITT_SUPPORT 1)
+set(JPEG_SUPPORT 1)
+set(LOGLUV_SUPPORT 1)
+set(LZW_SUPPORT 1)
+set(NEXT_SUPPORT 1)
+set(PACKBITS_SUPPORT 1)
+set(PIXARLOG_SUPPORT 1)
+set(THUNDER_SUPPORT 1)
+set(ZIP_SUPPORT 1)
+set(STRIPCHOP_DEFAULT 1)
+set(SUBIFD_SUPPORT 1)
+set(DEFAULT_EXTRASAMPLE_AS_ALPHA 1)
+set(CHECK_JPEG_YCBCR_SUBSAMPLING 1)
+set(TIFF_MAX_DIR_COUNT 1048576)
+set(PACKAGE_NAME "LibTIFF Software")
+set(PACKAGE_TARNAME tiff)
+set(PACKAGE_BUGREPORT "tiff@lists.osgeo.org")
+configure_file("${LIBTIFF}/tiffconf.h.cmake.in" "${CMAKE_CURRENT_BINARY_DIR}/libtiff/tiffconf.h")
+configure_file("${LIBTIFF}/tif_config.h.cmake.in" "${CMAKE_CURRENT_BINARY_DIR}/libtiff/tif_config.h")
+add_library(libtiff STATIC ${OPENRBX_LIBTIFF_SOURCES})
+target_include_directories(libtiff PUBLIC "${LIBTIFF}" "${CMAKE_CURRENT_BINARY_DIR}/libtiff")
+target_link_libraries(libtiff PRIVATE zlib libjpeg)
+
+foreach(name zlib libpng libjpeg12 libjpeg16 libjpeg libtiff)
+  set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  if (MSVC)
+    target_compile_definitions(${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(${name} PRIVATE /O2)
+  else()
+    target_compile_options(${name} PRIVATE -fexceptions)
+  endif()
+endforeach()
+
 set(G3D "${PROJECT_SOURCE_DIR}/Client/Rendering/g3d")
 
-file(GLOB OPENRBX_GRAPHICS3D_SOURCES "${G3D}/g3dcpp/*.cpp" "${G3D}/IJG/*.c" "${G3D}/png/*.c" "${G3D}/zlib/*.c")
+file(GLOB OPENRBX_GRAPHICS3D_SOURCES "${G3D}/g3dcpp/*.cpp")
 file(GLOB OPENRBX_GLG3D_SOURCES "${G3D}/glg3dcpp/*.cpp")
 
 add_library(graphics3d STATIC ${OPENRBX_GRAPHICS3D_SOURCES})
@@ -166,10 +361,10 @@ if (NOT WIN32)
   target_link_libraries(glg3d PUBLIC OpenGL::GL X11::X11)
 endif()
 
+target_link_libraries(graphics3d PRIVATE zlib libpng libjpeg)
+
 foreach(name ${OPENRBX_G3D_TARGETS})
-  target_include_directories(${name} PRIVATE
-    "${G3D}/include" "${G3D}/png" "${G3D}/zlib" "${G3D}/IJG"
-  )
+  target_include_directories(${name} PRIVATE "${G3D}/include")
   if (WIN32)
     target_compile_definitions(${name} PRIVATE WIN32 NDEBUG _LIB G3D_BUILDING_LIBRARY_DLL _VC80_UPGRADE=0x0710 _MBCS)
   else()
@@ -182,7 +377,7 @@ foreach(name ${OPENRBX_G3D_TARGETS})
   endif()
 endforeach()
 if (MSVC)
-  target_compile_options(graphics3d PRIVATE /W2)
+  target_compile_options(graphics3d PRIVATE /W2 /EHc-)
   target_compile_options(glg3d PRIVATE /W3)
   target_compile_options(glg3d_egl PRIVATE /W3)
 endif()
@@ -546,17 +741,13 @@ set(FREEIMAGE "${OGRE}/Dependencies/src/FreeImage/Source")
 set(FREETYPE "${OGRE}/Dependencies/src/freetype-2.3.0")
 set(ZZIPLIB "${OGRE}/Dependencies/src/zziplib-0.13.49")
 
-file(GLOB OPENRBX_ZLIB_SOURCES "${FREEIMAGE}/ZLib/*.c")
-file(GLOB OPENRBX_LIBJPEG_SOURCES "${FREEIMAGE}/LibJPEG/*.c")
-file(GLOB OPENRBX_LIBPNG_SOURCES "${FREEIMAGE}/LibPNG/*.c")
-file(GLOB OPENRBX_LIBTIFF_SOURCES "${FREEIMAGE}/LibTIFF/*.c")
-file(GLOB OPENRBX_LIBMNG_SOURCES "${FREEIMAGE}/LibMNG/*.c")
 file(GLOB OPENRBX_FREEIMAGE_SOURCES
   "${FREEIMAGE}/FreeImage/*.cpp"
   "${FREEIMAGE}/FreeImageToolkit/*.cpp"
   "${FREEIMAGE}/Metadata/*.cpp"
   "${FREEIMAGE}/DeprecationManager/*.cpp"
 )
+file(GLOB OPENRBX_LIBMNG_SOURCES "${FREEIMAGE}/LibMNG/*.c")
 file(GLOB OPENRBX_ZZIPLIB_SOURCES "${ZZIPLIB}/zzip/*.c")
 
 
@@ -707,18 +898,11 @@ if (NOT WIN32)
     ZZIP_HAVE_STRCASECMP
   )
 
-  add_library(zlib STATIC ${OPENRBX_ZLIB_SOURCES})
-  add_library(libjpeg STATIC ${OPENRBX_LIBJPEG_SOURCES})
-  add_library(libpng STATIC ${OPENRBX_LIBPNG_SOURCES})
-  add_library(libtiff STATIC ${OPENRBX_LIBTIFF_SOURCES})
   add_library(libmng STATIC ${OPENRBX_LIBMNG_SOURCES})
   add_library(freeimage STATIC ${OPENRBX_FREEIMAGE_SOURCES})
-  target_include_directories(libpng PRIVATE "${FREEIMAGE}/ZLib")
-  target_compile_definitions(libpng PRIVATE PNG_NO_MMX_CODE)
-  target_include_directories(libtiff PRIVATE "${FREEIMAGE}/ZLib")
-  target_include_directories(libmng PRIVATE "${FREEIMAGE}/ZLib" "${FREEIMAGE}/LibJPEG")
+  target_link_libraries(libmng PRIVATE zlib libjpeg)
   target_compile_options(libmng PRIVATE -Wno-incompatible-pointer-types)
-  target_include_directories(freeimage PRIVATE "${FREEIMAGE}" "${FREEIMAGE}/ZLib" "${FREEIMAGE}/DeprecationManager")
+  target_include_directories(freeimage PRIVATE "${FREEIMAGE}" "${FREEIMAGE}/DeprecationManager")
   target_compile_definitions(freeimage PRIVATE NDEBUG FREEIMAGE_LIB)
   target_link_libraries(freeimage PRIVATE zlib libjpeg libpng libtiff libmng)
 
@@ -727,11 +911,11 @@ if (NOT WIN32)
   target_compile_definitions(freetype PRIVATE NDEBUG FT2_BUILD_LIBRARY)
 
   add_library(zziplib STATIC ${OPENRBX_ZZIPLIB_SOURCES})
-  target_include_directories(zziplib PRIVATE "${ZZIPLIB}" "${FREEIMAGE}/ZLib")
+  target_include_directories(zziplib PRIVATE "${ZZIPLIB}")
   target_compile_definitions(zziplib PRIVATE NDEBUG ${OPENRBX_ZZIP_LINUX_DEFINITIONS})
   target_link_libraries(zziplib PRIVATE zlib)
 
-  set_target_properties(zlib libjpeg libpng libtiff libmng freeimage freetype zziplib PROPERTIES
+  set_target_properties(libmng freeimage freetype zziplib PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_STANDARD 99
     CXX_STANDARD 14
@@ -829,22 +1013,14 @@ set(OPENRBX_D3D9_SOURCES
 set(OPENRBX_OGRE_COMPILE_OPTIONS /Ob2 /Oi /Ot /Oy /GT /GF /EHsc /GS- /Gy /fp:fast /GR /W3)
 set(OPENRBX_OGRE_LINK_OPTIONS /INCREMENTAL:NO /OPT:REF /OPT:ICF)
 
-add_library(zlib STATIC ${OPENRBX_ZLIB_SOURCES})
-add_library(libjpeg STATIC ${OPENRBX_LIBJPEG_SOURCES})
-add_library(libpng STATIC ${OPENRBX_LIBPNG_SOURCES})
-add_library(libtiff STATIC ${OPENRBX_LIBTIFF_SOURCES})
 add_library(libmng STATIC ${OPENRBX_LIBMNG_SOURCES})
 add_library(freeimage STATIC ${OPENRBX_FREEIMAGE_SOURCES})
-foreach(name zlib libjpeg libpng libtiff libmng)
-  target_compile_definitions(${name} PRIVATE WIN32 NDEBUG _LIB)
-  target_compile_options(${name} PRIVATE /O2 /Ob2)
-endforeach()
-target_include_directories(libpng PRIVATE "${FREEIMAGE}/ZLib")
-target_include_directories(libtiff PRIVATE "${FREEIMAGE}/ZLib")
-target_include_directories(libmng PRIVATE "${FREEIMAGE}/ZLib" "${FREEIMAGE}/LibJPEG")
-target_include_directories(freeimage PRIVATE "${FREEIMAGE}" "${FREEIMAGE}/ZLib" "${FREEIMAGE}/DeprecationManager")
+target_compile_definitions(libmng PRIVATE WIN32 NDEBUG _LIB)
+target_compile_options(libmng PRIVATE /O2 /Ob2)
+target_link_libraries(libmng PRIVATE zlib libjpeg)
+target_include_directories(freeimage PRIVATE "${FREEIMAGE}" "${FREEIMAGE}/DeprecationManager")
 target_compile_definitions(freeimage PRIVATE WIN32 NDEBUG FREEIMAGE_LIB _SECURE_NO_DEPRECATE)
-target_compile_options(freeimage PRIVATE /O2 /Ob2 /EHsc)
+target_compile_options(freeimage PRIVATE /O2 /Ob2 /EHs)
 target_link_libraries(freeimage PRIVATE zlib libjpeg libpng libtiff libmng)
 
 add_library(freetype STATIC ${OPENRBX_FREETYPE_SOURCES})
@@ -853,12 +1029,12 @@ target_compile_definitions(freetype PRIVATE NDEBUG WIN32 _LIB FT2_BUILD_LIBRARY)
 target_compile_options(freetype PRIVATE /O2 /Ob1)
 
 add_library(zziplib STATIC ${OPENRBX_ZZIPLIB_SOURCES})
-target_include_directories(zziplib PRIVATE "${ZZIPLIB}" "${FREEIMAGE}/ZLib")
+target_include_directories(zziplib PRIVATE "${ZZIPLIB}")
 target_compile_definitions(zziplib PRIVATE WIN32 NDEBUG _LIB)
 target_compile_options(zziplib PRIVATE /O2 /Ob1)
 target_link_libraries(zziplib PRIVATE zlib)
 
-set_target_properties(zlib libjpeg libpng libtiff libmng freeimage freetype zziplib PROPERTIES
+set_target_properties(libmng freeimage freetype zziplib PROPERTIES
   MSVC_RUNTIME_LIBRARY "MultiThreadedDLL"
 )
 

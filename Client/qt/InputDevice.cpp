@@ -193,6 +193,7 @@ void open(void* frame)
 	SDL_SetHint(SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP, "0");
 	SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_CENTER, "0");
 	SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
+	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
 		users = 0;
 		throw std::runtime_error(SDL_GetError());

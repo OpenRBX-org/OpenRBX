@@ -8,19 +8,12 @@
 #include "G3D/GImage.h"
 #include "G3D/BinaryInput.h"
 #include "G3D/BinaryOutput.h"
+#include <limits.h>
 #include <string.h>
  
- /**
- Pick up libjpeg headers locally on Windows, but from the system on all other platforms.
-*/
+#include <stdio.h>
 extern "C" {
-#ifdef G3D_WIN32
-	#include "../IJG/jconfig.h"
-	#include "../IJG/cdjpeg.h"
-#else
-	#include <jconfig.h>
-	#include <jpeglib.h>
-#endif
+#include <jpeglib.h>
 }
 
 namespace G3D {
@@ -151,15 +144,21 @@ static boolean fill_input_buffer(
 
 	size_t bytes_read = 0;
 
-	if (src->source_size > INPUT_BUF_SIZE)
-		bytes_read = INPUT_BUF_SIZE;
-	else
-		bytes_read = src->source_size;
+	if (src->source_size == 0) {
+		src->buffer[0] = (JOCTET) 0xFF;
+		src->buffer[1] = (JOCTET) JPEG_EOI;
+		bytes_read = 2;
+	} else {
+		if (src->source_size > INPUT_BUF_SIZE)
+			bytes_read = INPUT_BUF_SIZE;
+		else
+			bytes_read = src->source_size;
 
-	memcpy (src->buffer, src->source_data, bytes_read);
+		memcpy (src->buffer, src->source_data, bytes_read);
 
-	src->source_data += bytes_read;
-	src->source_size -= bytes_read;
+		src->source_data += bytes_read;
+		src->source_size -= bytes_read;
+	}
 
 	src->pub.next_input_byte = src->buffer;
 	src->pub.bytes_in_buffer = bytes_read;
@@ -328,19 +327,34 @@ void GImage::encodeJPEG(
 
 
 
+static void jpeg_error_exit(
+    j_common_ptr            cinfo) {
+
+    char message[JMSG_LENGTH_MAX];
+    (*cinfo->err->format_message)(cinfo, message);
+    throw GImage::Error(message, "JPEG");
+}
+
+
 void GImage::decodeJPEG(
     BinaryInput&                input) {
 
 	struct jpeg_decompress_struct   cinfo;
 	struct jpeg_error_mgr           jerr;
-    int                             loc = 0;
+    size_t                          loc = 0;
 
     channels = 3;
     // We have to set up the error handler, in case initialization fails.
 	cinfo.err = jpeg_std_error(&jerr);
+	jerr.error_exit = jpeg_error_exit;
 
     // Initialize the JPEG decompression object.
 	jpeg_create_decompress(&cinfo);
+
+    struct DecompressGuard {
+        jpeg_decompress_struct* cinfo;
+        ~DecompressGuard() { jpeg_destroy_decompress(cinfo); }
+    } guard = {&cinfo};
 
 	// Specify data source (eg, a file, for us, memory)
 	jpeg_memory_src(&cinfo, const_cast<uint8*>(input.getCArray()), input.size());
@@ -357,9 +371,15 @@ void GImage::decodeJPEG(
 	// Get and set the values of interest to this object
 	this->width     = cinfo.output_width;
 	this->height    = cinfo.output_height;
+    if ((size_t)width * height * 3 > INT_MAX) {
+        throw Error("Unsupported JPEG size.", input.getFilename());
+    }
 
 	// Prepare the pointer object for the pixel data
-    _byte = (uint8*)System::malloc(width * height * 3);
+    _byte = (uint8*)System::malloc((size_t)width * height * 3);
+    if (!_byte) {
+        throw Error("Out of memory decoding JPEG.", input.getFilename());
+    }
 
  	// JSAMPLEs per row in output buffer
     int bpp         = cinfo.output_components;
@@ -403,7 +423,7 @@ void GImage::decodeJPEG(
             // Read directly into the array
             {
                 // Need one extra level of indirection.
-                uint8*     scan = _byte + loc;
+                uint8*     scan = _byte + loc * 3;
                 JSAMPARRAY ptr  = &scan;
     		    jpeg_read_scanlines(&cinfo, ptr, 1);
             }
@@ -434,14 +454,11 @@ void GImage::decodeJPEG(
 		    throw Error("Unexpected number6 of channels.", input.getFilename());
 	    }
 
-		loc += row_stride;
+		loc += width;
 	}
 
 	// Finish decompression
 	jpeg_finish_decompress(&cinfo);
-
-	// Release JPEG decompression object
-	jpeg_destroy_decompress(&cinfo);
 }
 
 

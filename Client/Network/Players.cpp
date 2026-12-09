@@ -421,7 +421,7 @@ bool Players::onReceive(Transport* peer, Packet* packet)
 					message.c_str()
 				);
 			}
-			else if (player->getParent() == this) {
+			else if (player->getParent() == this && dynamic_cast<Player*>(player)) {
 				ChatMessage event = {message, shared_from_polymorphic_downcast<Player>(player)};
 				addChatMessage(event);
 

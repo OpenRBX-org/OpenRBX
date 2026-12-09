@@ -21,17 +21,29 @@ bool FileMesh::loadFromMeshFile(const G3D::Vector3& scale, const MeshId meshFile
 		std::vector<unsigned int> verts;
 
 		FILE* f = fopen(filename.c_str(), "r");
+		if (f == nullptr) {
+			return false;
+		}
 
 		fscanf(f, "version 1.00\n");
 		int num_faces;
-		fscanf(f, "%d\n", &num_faces);
+		if (fscanf(f, "%d\n", &num_faces) != 1) {
+			fclose(f);
+			return false;
+		}
 
 		for (int i = 0; i < num_faces; i++) {
 			for (int v = 0; v < 3; v++) {
 				float vx, vy, vz;
 				float nx, ny, nz;
 				float tu, tv, tw;
-				fscanf(f, "[%f,%f,%f][%f,%f,%f][%f,%f,%f]", &vx, &vy, &vz, &nx, &ny, &nz, &tu, &tv, &tw);
+				if (fscanf(f, "[%f,%f,%f][%f,%f,%f][%f,%f,%f]", &vx, &vy, &vz, &nx, &ny, &nz, &tu, &tv, &tw) != 9) {
+					for (unsigned int index : verts) {
+						freeVertex(index);
+					}
+					fclose(f);
+					return false;
+				}
 
 				G3D::Vector3 vertex(vx * 0.5, vy * 0.5, vz * 0.5);
 

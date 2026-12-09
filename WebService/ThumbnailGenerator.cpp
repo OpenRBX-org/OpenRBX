@@ -340,7 +340,7 @@ std::string ThumbnailGenerator::clickTexture(std::string textureId, std::string 
 		return encodedResult.str();
 	}
 	catch (std::exception& exp) {
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp.what());
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp);
 		throw;
 	}
 }
@@ -382,7 +382,7 @@ std::string ThumbnailGenerator::click(std::string fileType, int cx, int cy, bool
 		return encodedResult.str();
 	}
 	catch (std::exception& exp) {
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp.what());
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR, exp);
 		throw;
 	}
 }

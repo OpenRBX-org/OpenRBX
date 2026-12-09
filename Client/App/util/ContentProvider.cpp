@@ -10,6 +10,7 @@
 
 #include <G3D/format.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -302,6 +303,18 @@ static bool fileExists(const std::filesystem::path& path)
 	return std::filesystem::exists(path, error);
 }
 
+static bool isNetworkPath(const std::filesystem::path& path)
+{
+	std::string root = path.root_name().string();
+	return root.size() >= 2 && (root[0] == '\\' || root[0] == '/') && (root[1] == '\\' || root[1] == '/');
+}
+
+static bool isInsideFolder(const std::filesystem::path& relativePath)
+{
+	std::filesystem::path path = relativePath.lexically_normal();
+	return !path.has_root_path() && (path.empty() || *path.begin() != "..");
+}
+
 static bool equalsIgnoreCase(std::string a, std::string b)
 {
 	toLower(a);
@@ -398,8 +411,18 @@ ContentId ContentProvider::registerContent(std::istream& content, const Name& mi
 	return id;
 }
 
+static bool isHash(const std::string& hash)
+{
+	return !hash.empty() &&
+		   std::all_of(hash.begin(), hash.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)); });
+}
+
 std::string ContentProvider::findHashFile(ContentId contentId)
 {
+	if (!isHash(contentId.toString())) {
+		return "";
+	}
+
 	std::filesystem::path filePath = getLocalCachePath(true) / contentId.c_str();
 
 	if (!fileExists(filePath)) {
@@ -443,7 +466,7 @@ std::string ContentProvider::findFile(ContentId contentId)
 {
 	std::string filePath(contentId.c_str() + 7);
 
-	if (!fileExists(filePath)) {
+	if (isNetworkPath(filePath) || !fileExists(filePath)) {
 		return "";
 	}
 	return filePath;
@@ -455,7 +478,13 @@ std::string ContentProvider::findAsset(ContentId contentId)
 
 	if constexpr (std::filesystem::path::preferred_separator == '/') {
 		std::replace(filePath.begin(), filePath.end(), '\\', '/');
+	}
 
+	if (!isInsideFolder(filePath.substr(assetFolderPath.size()))) {
+		return "";
+	}
+
+	if constexpr (std::filesystem::path::preferred_separator == '/') {
 		if (!fileExists(filePath)) {
 			filePath = findIgnoringCase(assetFolderPath, filePath.substr(assetFolderPath.size()));
 		}
@@ -682,6 +711,10 @@ ContentId ContentProvider::readContent(const char* id, std::istream& stream, uns
 {
 	ContentId result(id);
 
+	if (!isHash(result.toString())) {
+		throw std::runtime_error("ContentProvider::readContent bad content id");
+	}
+
 	if (hasContent(result)) {
 		stream.clear();
 		stream.seekg(dataLength, std::ios_base::cur);
@@ -694,7 +727,9 @@ ContentId ContentProvider::readContent(const char* id, std::istream& stream, uns
 
 		for (; dataLength > 0; --dataLength) {
 			char data;
-			stream.get(data);
+			if (!stream.get(data)) {
+				throw std::runtime_error("ContentProvider::readContent unexpected end of stream");
+			}
 			content << data;
 		}
 	}

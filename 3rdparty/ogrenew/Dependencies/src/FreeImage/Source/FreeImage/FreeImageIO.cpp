@@ -67,7 +67,7 @@ _MemoryReadProc(void *buffer, unsigned size, unsigned count, fi_handle handle) {
 
 	for(x = 0; x < count; x++) {
 		//if there isnt size bytes left to read, set pos to eof and return a short count
-		if( (mem_header->filelen - mem_header->curpos) < (long)size ) {
+		if( (mem_header->curpos > mem_header->filelen) || ((unsigned long)(mem_header->filelen - mem_header->curpos) < size) ) {
 			mem_header->curpos = mem_header->filelen;
 			break;
 		}
@@ -85,6 +85,10 @@ _MemoryWriteProc(void *buffer, unsigned size, unsigned count, fi_handle handle) 
 	long newdatalen;
 
 	FIMEMORYHEADER *mem_header = (FIMEMORYHEADER*)(((FIMEMORY*)handle)->data);
+
+	if( count && size > (unsigned)(0x7FFFFFFF - mem_header->curpos) / count ) {
+		return 0;
+	}
 
 	//double the data block size if we need to
 	while( (mem_header->curpos + (long)(size*count)) >= mem_header->datalen ) {

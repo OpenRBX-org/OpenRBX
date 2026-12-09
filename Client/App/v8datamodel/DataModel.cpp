@@ -7,6 +7,7 @@
 #include "reflection/reflection.h"
 #include "reflection/signal.h"
 #include "script/ScriptContext.h"
+#include "security/SecurityContext.h"
 #include "util/ContentProvider.h"
 #include "util/Http.h"
 #include "util/IMetric.h"
@@ -545,6 +546,10 @@ void DataModel::save(ContentId contentId)
 
 std::shared_ptr<const std::vector<std::shared_ptr<Instance>>> DataModel::get(ContentId contentId)
 {
+	if (contentId.isFile()) {
+		Security::Context::current().requirePermission(Security::Administrator, "load a local file");
+	}
+
 	std::unique_ptr<std::istream> stream = ContentProvider::singleton().getContent(contentId);
 	TextXmlParser machine(stream->rdbuf());
 	std::unique_ptr<XmlElement> root = machine.parse();

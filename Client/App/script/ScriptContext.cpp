@@ -5,6 +5,7 @@
 #include "script/LuaArguments.h"
 #include "script/LuaAtomicClasses.h"
 #include "script/LuaInstanceBridge.h"
+#include "script/LuaLibraries.h"
 #include "script/LuaMemory.h"
 #include "script/LuaSignalBridge.h"
 #include "script/Script.h"
@@ -12,6 +13,7 @@
 #include "security/SecurityContext.h"
 #include "util/ContentProvider.h"
 #include "util/Name.h"
+#include "util/scopedassign.h"
 #include "util/standardout.h"
 #include "v8datamodel/DebugSettings.h"
 #include "v8datamodel/Stats.h"
@@ -24,11 +26,9 @@
 
 static int contextCount;
 
-bool vvvvv;
-
 static void openLibrary(lua_State* L, lua_CFunction function, const char* name)
 {
-	lua_pushcfunction(L, function);
+	lua_pushcfunction(L, function, name);
 	lua_pushstring(L, name);
 	lua_call(L, 1, 0);
 }
@@ -50,36 +50,82 @@ namespace Lua {
 template <>
 const char* Bridge<std::shared_ptr<Reflection::DescribedBase>, 0>::className = "Object";
 
+void deferDestruction(lua_State* L, std::shared_ptr<void> object)
+{
+	ScriptContext::getContext(L).garbage.push_back(std::move(object));
+}
+
 } // namespace Lua
 
-void ScriptContext::sandboxThread(lua_State* thread)
+void ScriptContext::sandboxThread(lua_State* thread, Security::Identities identity)
 {
 	lua_newtable(thread);
 	lua_newtable(thread);
 	lua_pushliteral(thread, "__index");
-	lua_pushvalue(thread, LUA_GLOBALSINDEX);
+	if (Security::Context::isInRole(identity, Security::Administrator)) {
+		lua_getref(thread, trustedGlobals);
+	}
+	else {
+		lua_pushvalue(thread, LUA_GLOBALSINDEX);
+	}
 	lua_settable(thread, -3);
 	lua_setmetatable(thread, -2);
 	lua_replace(thread, LUA_GLOBALSINDEX);
+
+	setThreadIdentity(thread, identity);
 }
 
 void ScriptContext::gc()
 {
 	if (globalState) {
 		lua_gc(globalState, LUA_GCCOLLECT, 0);
+		releaseGarbage();
+	}
+}
+
+void ScriptContext::releaseGarbage()
+{
+	while (!garbage.empty()) {
+		std::vector<std::shared_ptr<void>> objects;
+		objects.swap(garbage);
 	}
 }
 
 ScriptContext& ScriptContext::getContext(lua_State* thread)
 {
-	lua_pushlightuserdata(thread, (void*) 0x43);
-	lua_gettable(thread, LUA_GLOBALSINDEX);
+	return *static_cast<ScriptContext*>(lua_callbacks(thread)->userdata);
+}
 
-	ScriptContext* context = static_cast<ScriptContext*>(lua_touserdata(thread, -1));
+void ScriptContext::onUserThread(lua_State* parent, lua_State* thread)
+{
+	ScriptContext& context = getContext(thread);
 
-	lua_settop(thread, -2);
+	if (parent) {
+		Lua::ThreadData* parentData = Lua::ThreadData::get(parent);
+		lua_setthreaddata(thread, new Lua::ThreadData{parentData->identity, false, parentData->node});
+		context.threadCount++;
+	}
+	else if (Lua::ThreadData* data = Lua::ThreadData::get(thread)) {
+		context.garbage.push_back(std::move(data->node));
+		delete data;
+		context.threadCount--;
+	}
+}
 
-	return *context;
+void ScriptContext::onPreResume(lua_State* thread)
+{
+	Lua::ThreadData::get(thread)->yieldCaptured = false;
+}
+
+int ScriptContext::indexString(lua_State* L)
+{
+	bool trusted = Security::Context::isInRole(getThreadIdentity(L), Security::Administrator);
+
+	lua_pushvalue(L, lua_upvalueindex(trusted ? 2 : 1));
+	lua_pushvalue(L, 2);
+	lua_gettable(L, -2);
+
+	return 1;
 }
 
 int ScriptContext::tick(lua_State* L)
@@ -92,6 +138,7 @@ void ScriptContext::onEvent(const RunService* source, RunTransition event)
 {
 	if (globalState) {
 		lua_gc(globalState, LUA_GCCOLLECT, 0);
+		releaseGarbage();
 	}
 }
 
@@ -129,13 +176,13 @@ void Lua::Color3Bridge::pushColor3(lua_State* L, G3D::Color3 color)
 
 unsigned int ScriptContext::getThreadCount() const
 {
-	return globalState ? RobloxExtraSpace::get(globalState)->getThreadCount() : 0;
+	return globalState ? threadCount : 0;
 }
 
 int ScriptContext::delay(lua_State* thread)
 {
 	if (lua_gettop(thread) != 2) {
-		throw new std::runtime_error("delay function requires 2 arguments");
+		throw std::runtime_error("delay function requires 2 arguments");
 	}
 
 	double timout = lua_tonumber(thread, 1);
@@ -187,25 +234,12 @@ int ScriptContext::print(lua_State* L)
 		lua_pop(L, 1);
 	}
 
-	StandardOut::singleton()->print(MESSAGE_OUTPUT, message.c_str());
+	StandardOut::singleton()->print(MESSAGE_OUTPUT, "%s", message.c_str());
 
 	return 0;
 }
 
 } // namespace RBX
-
-static int panic(lua_State* L)
-{
-	std::string error = lua_tostring(L, -1);
-	RBX::StandardOut::singleton()->print(
-		RBX::MESSAGE_ERROR, "Unprotected error in call to Lua API (%s)\n", error.c_str()
-	);
-
-	int* crash = nullptr;
-	*crash = crash[1];
-
-	return 0;
-}
 
 static unsigned int pushArguments(const std::vector<RBX::Reflection::Value>& arguments, lua_State* thread)
 {
@@ -226,27 +260,19 @@ namespace RBX {
 void ScriptContext::reportError(lua_State* thread)
 {
 	lua_Debug ar;
-	int level = 0;
 
-	if (lua_getstack(thread, level++, &ar)) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, lua_tostring(thread, -1));
+	StandardOut::singleton()->print(MESSAGE_ERROR, "%s", lua_tostring(thread, -1));
 
-		if (DebugSettings::singleton().getStackTracingEnabled()) {
-			if (lua_getstack(thread, level, &ar)) {
-				do {
-					level++;
-					lua_getinfo(thread, "nSlu", &ar);
-					StandardOut::singleton()->print(
-						MESSAGE_INFO, "   stack %s, line %d: %s %s", ar.source, ar.currentline, ar.namewhat, ar.name
-					);
-				} while (lua_getstack(thread, level, &ar));
+	if (DebugSettings::singleton().getStackTracingEnabled() && lua_getinfo(thread, 1, "sln", &ar)) {
+		int level = 1;
 
-				StandardOut::singleton()->print(MESSAGE_INFO, "   stack end");
-			}
-		}
-	}
-	else {
-		StandardOut::singleton()->print(MESSAGE_ERROR, lua_tostring(thread, -1));
+		do {
+			StandardOut::singleton()->print(
+				MESSAGE_INFO, "   stack %s, line %d: %s", ar.source, ar.currentline, ar.name ? ar.name : ""
+			);
+		} while (lua_getinfo(thread, ++level, "sln", &ar));
+
+		StandardOut::singleton()->print(MESSAGE_INFO, "   stack end");
 	}
 }
 
@@ -301,13 +327,24 @@ void ScriptContext::closeState()
 		std::set<Script*> copy(scripts);
 		std::for_each(copy.begin(), copy.end(), [this](Script* script) { disassociateState(script); });
 
+		for (const std::weak_ptr<Lua::ThreadRef::Node>& weak : scriptNodes) {
+			if (std::shared_ptr<Lua::ThreadRef::Node> node = weak.lock()) {
+				node->eraseAllRefs();
+			}
+		}
+		scriptNodes.clear();
+
 		yieldEvent.reset();
 	}
 	catch (std::exception& e) {
 		StandardOut::singleton()->print(MESSAGE_ERROR, "Exception thrown while cleaning up Lua: %s", e.what());
 	}
 
+	Lua::ThreadData* mainThreadData = Lua::ThreadData::get(globalState);
 	lua_close(globalState);
+	globalState = nullptr;
+	delete mainThreadData;
+	releaseGarbage();
 	contextCount--;
 
 	{
@@ -327,12 +364,10 @@ void ScriptContext::closeState()
 			);
 		}
 	}
-
-	globalState = nullptr;
 }
 
 ScriptContext::ScriptContext()
-	: globalState(nullptr),
+	: globalState(nullptr), threadCount(0), trustedGlobals(LUA_NOREF), runningThread(nullptr),
 	  nextPendingScripts(std::chrono::floor<std::chrono::seconds>(std::chrono::steady_clock::now())),
 	  scriptsDisabled(false)
 {
@@ -378,10 +413,10 @@ int ScriptContext::loadfile(lua_State* L)
 {
 	Security::Context::current().requirePermission(Security::Administrator, "loadfile");
 
-	ContentId contentId(lua_tostring(L, -1));
+	ContentId contentId(luaL_checkstring(L, 1));
 	std::string file = ContentProvider::singleton().getFile(contentId);
 
-	return loadAux(L, luaL_loadfile(L, file.c_str()));
+	return loadAux(L, Lua::loadFile(L, file));
 }
 
 int ScriptContext::stats(lua_State* L)
@@ -399,13 +434,13 @@ int ScriptContext::dofile(lua_State* L)
 {
 	Security::Context::current().requirePermission(Security::Administrator, "dofile");
 
-	const char* fname = luaL_optstring(L, 1, nullptr);
+	const char* fname = luaL_checkstring(L, 1);
 	int n = lua_gettop(L);
 
 	ContentId contentId(fname);
 	std::string file = ContentProvider::singleton().getFile(contentId);
 
-	if (luaL_loadfile(L, file.c_str()) != 0) {
+	if (Lua::loadFile(L, file) != 0) {
 		lua_error(L);
 	}
 
@@ -449,16 +484,20 @@ ScriptContext::Result ScriptContext::resume(lua_State* thread, int narg)
 	int result;
 
 	{
+		lua_State* from = runningThread;
+		ScopedAssign<lua_State*> running(runningThread, thread);
 		ScriptImpersonator impersonate(thread);
-		result = lua_resume(thread, narg);
+		result = lua_resume(thread, from, narg);
 	}
+
+	releaseGarbage();
 
 	switch (result) {
 	case 0:
 		return Success;
 
 	case LUA_YIELD:
-		if (!RobloxExtraSpace::get(thread)->yieldCaptured) {
+		if (!Lua::ThreadData::get(thread)->yieldCaptured) {
 			yieldEvent->queueWaiter(thread);
 		}
 		return Yield;
@@ -469,22 +508,115 @@ ScriptContext::Result ScriptContext::resume(lua_State* thread, int narg)
 	}
 }
 
+void ScriptContext::openLibraries(lua_State* thread)
+{
+	lua_pop(thread, luaopen_base(thread));
+	openLibrary(thread, luaopen_coroutine, "coroutine");
+	openLibrary(thread, luaopen_string, "string");
+	openLibrary(thread, luaopen_math, "math");
+	openLibrary(thread, luaopen_table, "table");
+	Lua::openBaseExtras(thread);
+
+	Lua::CoordinateFrameBridge::registerClassLibrary(thread);
+	Lua::Vector3Bridge::registerClassLibrary(thread);
+	Lua::Color3Bridge::registerClassLibrary(thread);
+	Lua::BrickColorBridge::registerClassLibrary(thread);
+	Lua::ObjectBridge::registerInstanceClassLibrary(thread);
+
+	lua_pushstring(thread, "game");
+	Lua::SharedPtrBridge<Reflection::DescribedBase>::push(thread, getRootAncestor()->shared_from_this());
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "workspace");
+	Lua::SharedPtrBridge<Reflection::DescribedBase>::push(
+		thread, ServiceProvider::find<Workspace>(this)->shared_from_this()
+	);
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "print");
+	lua_pushcfunction(thread, print, "print");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "tick");
+	lua_pushcfunction(thread, tick, "tick");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "wait");
+	lua_pushcfunction(thread, wait, "wait");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "delay");
+	lua_pushcfunction(thread, delay, "delay");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "trustedThread");
+	lua_pushcfunction(thread, trustedThread, "trustedThread");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "dofile");
+	lua_pushcfunction(thread, dofile, "dofile");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "loadfile");
+	lua_pushcfunction(thread, loadfile, "loadfile");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+
+	lua_pushstring(thread, "stats");
+	lua_pushcfunction(thread, stats, "stats");
+	lua_settable(thread, LUA_GLOBALSINDEX);
+}
+
+void ScriptContext::openTrustedGlobals()
+{
+	lua_State* builder = lua_newthread(globalState);
+	Lua::ScopedPopper popper(globalState, 1);
+
+	lua_newtable(builder);
+	lua_replace(builder, LUA_GLOBALSINDEX);
+
+	lua_getfield(globalState, LUA_REGISTRYINDEX, "_LOADED");
+	lua_newtable(globalState);
+	lua_setfield(globalState, LUA_REGISTRYINDEX, "_LOADED");
+
+	openLibraries(builder);
+
+	lua_setfield(globalState, LUA_REGISTRYINDEX, "_LOADED");
+
+	lua_pushnil(builder);
+	while (lua_next(builder, LUA_GLOBALSINDEX)) {
+		if (lua_istable(builder, -1) && !lua_rawequal(builder, -1, LUA_GLOBALSINDEX)) {
+			lua_setreadonly(builder, -1, true);
+		}
+		lua_pop(builder, 1);
+	}
+
+	lua_pushliteral(globalState, "");
+	lua_getmetatable(globalState, -1);
+	lua_getfield(globalState, LUA_GLOBALSINDEX, "string");
+	lua_getfield(builder, LUA_GLOBALSINDEX, "string");
+	lua_xmove(builder, globalState, 1);
+	lua_pushcclosure(globalState, indexString, "__index", 2);
+	lua_setfield(globalState, -2, "__index");
+	lua_setreadonly(globalState, -1, true);
+	lua_pop(globalState, 2);
+
+	lua_pushvalue(globalState, LUA_GLOBALSINDEX);
+	lua_xmove(globalState, builder, 1);
+	lua_setfield(builder, LUA_GLOBALSINDEX, "_G");
+
+	lua_getfield(globalState, LUA_GLOBALSINDEX, "shared");
+	lua_xmove(globalState, builder, 1);
+	lua_setfield(builder, LUA_GLOBALSINDEX, "shared");
+
+	lua_pushvalue(builder, LUA_GLOBALSINDEX);
+	lua_setreadonly(builder, -1, true);
+	trustedGlobals = lua_ref(builder, -1);
+	lua_pop(builder, 1);
+}
+
 void ScriptContext::openState()
 {
 	if (!globalState) {
-		if (vvvvv) {
-			lua_getstack(nullptr, 0, nullptr);
-			lua_getinfo(nullptr, nullptr, nullptr);
-			lua_getlocal(nullptr, nullptr, 0);
-			lua_setlocal(nullptr, nullptr, 0);
-			lua_getupvalue(nullptr, 0, 0);
-			lua_setupvalue(nullptr, 0, 0);
-			lua_sethook(nullptr, nullptr, 0, 0);
-			lua_gethook(nullptr);
-			lua_gethookmask(nullptr);
-			lua_gethookcount(nullptr);
-		}
-
 		allocator.reset(new LuaAllocator());
 		globalState = lua_newstate(LuaAllocator::alloc, allocator.get());
 		if (!globalState) {
@@ -493,16 +625,13 @@ void ScriptContext::openState()
 
 		contextCount++;
 
-		lua_atpanic(globalState, panic);
+		lua_Callbacks* callbacks = lua_callbacks(globalState);
+		callbacks->userdata = this;
+		callbacks->userthread = onUserThread;
+		callbacks->preresume = onPreResume;
 
-		lua_pushlightuserdata(globalState, (void*) 0x43);
-		lua_pushlightuserdata(globalState, this);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pop(globalState, luaopen_base(globalState));
-		openLibrary(globalState, luaopen_string, "string");
-		openLibrary(globalState, luaopen_math, "math");
-		openLibrary(globalState, luaopen_table, "table");
+		lua_setthreaddata(globalState, new Lua::ThreadData());
+		threadCount = 1;
 
 		Lua::SharedPtrBridge<Reflection::DescribedBase>::registerClass(globalState);
 		Lua::SharedPtrBridge<Reflection::SignalInstance>::registerClass(globalState);
@@ -511,63 +640,19 @@ void ScriptContext::openState()
 		Lua::Bridge<G3D::Vector3, 1>::registerClass(globalState);
 		Lua::Bridge<G3D::Color3, 1>::registerClass(globalState);
 		Lua::Bridge<BrickColor, 1>::registerClass(globalState);
-		Lua::Bridge<std::shared_ptr<Lua::ThreadRef::Node>, 1>::registerClass(globalState);
 
-		Lua::CoordinateFrameBridge::registerClassLibrary(globalState);
-		Lua::Vector3Bridge::registerClassLibrary(globalState);
-		Lua::Color3Bridge::registerClassLibrary(globalState);
-		Lua::BrickColorBridge::registerClassLibrary(globalState);
 		Lua::SharedPtrBridge<Reflection::DescribedBase>::registerClassLibrary(globalState);
-		Lua::ObjectBridge::registerInstanceClassLibrary(globalState);
 		Lua::SharedPtrBridge<Reflection::SignalInstance>::registerClassLibrary(globalState);
 
 		Lua::ThreadRef::Node::create(globalState);
 
-		lua_pushstring(globalState, "game");
-		Lua::SharedPtrBridge<Reflection::DescribedBase>::push(globalState, getRootAncestor()->shared_from_this());
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "workspace");
-		Lua::SharedPtrBridge<Reflection::DescribedBase>::push(
-			globalState, ServiceProvider::find<Workspace>(this)->shared_from_this()
-		);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
+		openLibraries(globalState);
 
 		lua_pushstring(globalState, "shared");
 		lua_newtable(globalState);
 		lua_settable(globalState, LUA_GLOBALSINDEX);
 
-		lua_pushstring(globalState, "print");
-		lua_pushcfunction(globalState, print);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "tick");
-		lua_pushcfunction(globalState, tick);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "wait");
-		lua_pushcfunction(globalState, wait);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "delay");
-		lua_pushcfunction(globalState, delay);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "trustedThread");
-		lua_pushcfunction(globalState, trustedThread);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "dofile");
-		lua_pushcfunction(globalState, dofile);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "loadfile");
-		lua_pushcfunction(globalState, loadfile);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
-
-		lua_pushstring(globalState, "stats");
-		lua_pushcfunction(globalState, stats);
-		lua_settable(globalState, LUA_GLOBALSINDEX);
+		openTrustedGlobals();
 
 		yieldEvent.reset(new Lua::YieldingThreads(this));
 	}
@@ -575,18 +660,22 @@ void ScriptContext::openState()
 
 void ScriptContext::setThreadIdentity(lua_State* thread, Security::Identities identity)
 {
-	lua_pushlightuserdata(thread, (void*) 0x54);
-	lua_pushinteger(thread, identity);
-	lua_settable(thread, LUA_GLOBALSINDEX);
+	Lua::ThreadData::get(thread)->identity = identity;
 
-	if (DebugSettings::singleton().getioEnabled()) {
-		lua_pushcfunction(thread, luaopen_io);
-		lua_pushstring(thread, "io");
-		lua_call(thread, 1, 0);
+	if (Security::Context::isInRole(identity, Security::Administrator) && DebugSettings::singleton().getioEnabled()) {
+		lua_rawgetfield(thread, LUA_REGISTRYINDEX, "io");
+		if (lua_isnil(thread, -1)) {
+			lua_pop(thread, 1);
+			lua_pushcfunction(thread, Lua::openIoLibrary, "io");
+			lua_call(thread, 0, 1);
+			lua_pushvalue(thread, -1);
+			lua_rawsetfield(thread, LUA_REGISTRYINDEX, "io");
+		}
+		lua_setfield(thread, LUA_GLOBALSINDEX, "io");
 	}
 
 	lua_pushstring(thread, "settings");
-	lua_pushcfunction(thread, settings);
+	lua_pushcfunction(thread, settings, "settings");
 	lua_settable(thread, LUA_GLOBALSINDEX);
 }
 
@@ -645,24 +734,19 @@ void ScriptContext::startScript(std::shared_ptr<Script> script)
 
 	Lua::ScopedPopper popper(globalState, 1);
 
-	lua_newtable(thread);
-	lua_newtable(thread);
-	lua_pushliteral(thread, "__index");
-	lua_pushvalue(thread, LUA_GLOBALSINDEX);
-	lua_settable(thread, -3);
-	lua_setmetatable(thread, -2);
-	lua_replace(thread, LUA_GLOBALSINDEX);
+	sandboxThread(thread, Security::GameScript);
 
-	setThreadIdentity(thread, Security::GameScript);
-
-	script->association().get<std::shared_ptr<Lua::ThreadRef::Node>>() = Lua::ThreadRef::Node::create(thread);
+	std::shared_ptr<Lua::ThreadRef::Node> node = Lua::ThreadRef::Node::create(thread);
+	script->association().get<std::shared_ptr<Lua::ThreadRef::Node>>() = node;
+	std::erase_if(scriptNodes, [](const std::weak_ptr<Lua::ThreadRef::Node>& entry) { return entry.expired(); });
+	scriptNodes.push_back(node);
 
 	Lua::SharedPtrBridge<Reflection::DescribedBase>::push(thread, script);
 	lua_setfield(thread, LUA_GLOBALSINDEX, "script");
 
 	std::string name = std::string("=") + getFullName(script.get());
-	if (luaL_loadbuffer(thread, code->c_str(), code->size(), name.c_str())) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, lua_tostring(thread, -1));
+	if (Lua::loadBuffer(thread, code->c_str(), code->size(), name.c_str())) {
+		StandardOut::singleton()->print(MESSAGE_ERROR, "%s", lua_tostring(thread, -1));
 		lua_pop(thread, 1);
 	}
 	else {
@@ -691,8 +775,7 @@ void ScriptContext::executeInNewThread(
 			if (!commandLineSandbox.thread()) {
 				throw std::runtime_error("Unable to create trusted sandbox thread");
 			}
-			sandboxThread(commandLineSandbox.thread());
-			setThreadIdentity(commandLineSandbox.thread(), Security::CmdLine);
+			sandboxThread(commandLineSandbox.thread(), Security::CmdLine);
 			lua_pop(globalState, 1);
 		}
 
@@ -702,8 +785,7 @@ void ScriptContext::executeInNewThread(
 	else {
 		parent = globalState;
 		thread = lua_newthread(parent);
-		sandboxThread(thread);
-		setThreadIdentity(thread, identity);
+		sandboxThread(thread, identity);
 	}
 
 	if (!thread) {
@@ -721,11 +803,11 @@ void ScriptContext::executeInNewThread(
 		sName += "Script";
 	}
 
-	if (luaL_loadbuffer(thread, script, strlen(script), sName.c_str())) {
+	if (Lua::loadBuffer(thread, script, strlen(script), sName.c_str())) {
 		std::string err = lua_tostring(thread, -1);
 		lua_pop(thread, 1);
 
-		StandardOut::singleton()->print(MESSAGE_ERROR, err.c_str());
+		StandardOut::singleton()->print(MESSAGE_ERROR, "%s", err.c_str());
 		throw std::runtime_error(err);
 	}
 
@@ -832,6 +914,7 @@ void ScriptContext::onEvent(const RunService* source, Heartbeat event)
 
 	if (globalState) {
 		lua_gc(globalState, LUA_GCSTEP, 1);
+		releaseGarbage();
 	}
 }
 

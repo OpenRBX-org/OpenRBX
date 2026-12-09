@@ -1,6 +1,7 @@
 #ifndef REFLECTION_SIGNAL_H
 #define REFLECTION_SIGNAL_H
 
+#include "reflection/function.h"
 #include "reflection/member.h"
 #include "reflection/property.h"
 #include "reflection/type.h"
@@ -106,6 +107,7 @@ public:
 	using Member = Signal;
 
 	void (*signalCreatedHook)(SignalSource*);
+	FunctionDescriptor::Security security;
 
 protected:
 	friend class SignalInstance;
@@ -338,14 +340,19 @@ template <class Class, class Signature>
 class SignalDesc : public SignalDescImpl<FunctionTraits<Signature>::arity, Signature>
 {
 public:
-	SignalDesc(const char* name)
+	SignalDesc(const char* name, FunctionDescriptor::Security security = FunctionDescriptor::AnyCaller)
 		: SignalDescImpl<FunctionTraits<Signature>::arity, Signature>(Class::classDescriptor(), name)
 	{
+		this->security = security;
 	}
 
-	SignalDesc(const char* name, const char* arg1name)
+	SignalDesc(
+		const char* name, const char* arg1name, FunctionDescriptor::Security security = FunctionDescriptor::AnyCaller
+	)
 		: SignalDescImpl<FunctionTraits<Signature>::arity, Signature>(Class::classDescriptor(), name)
 	{
+		this->security = security;
+
 		SignatureDescriptor::Item arg1 = {
 			&Name::declare(arg1name, -1), &Type::singleton<ArgumentType<Signature, 0>>(), Value()
 		};
@@ -353,9 +360,16 @@ public:
 		this->signature.arguments.push_back(arg1);
 	}
 
-	SignalDesc(const char* name, const char* arg1name, const char* arg2name)
+	SignalDesc(
+		const char* name,
+		const char* arg1name,
+		const char* arg2name,
+		FunctionDescriptor::Security security = FunctionDescriptor::AnyCaller
+	)
 		: SignalDescImpl<FunctionTraits<Signature>::arity, Signature>(Class::classDescriptor(), name)
 	{
+		this->security = security;
+
 		SignatureDescriptor::Item arg1 = {
 			&Name::declare(arg1name, -1), &Type::singleton<ArgumentType<Signature, 0>>(), Value()
 		};

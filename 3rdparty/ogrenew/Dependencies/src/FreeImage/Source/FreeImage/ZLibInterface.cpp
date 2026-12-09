@@ -19,8 +19,8 @@
 // Use at your own risk!
 // ==========================================================
 
-#include "../ZLib/zlib.h"
-#include "../ZLib/zutil.h"
+#include <zlib.h>
+#include <zutil.h>
 #include "FreeImage.h"
 #include "Utilities.h"
 

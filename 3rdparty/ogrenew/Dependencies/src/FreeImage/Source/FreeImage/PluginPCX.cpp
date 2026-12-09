@@ -426,6 +426,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			// calculate the line length for the PCX and the DIB
 
+			if (((DWORD)header.bytes_per_line * header.planes > 0xFFFF) || (header.bytes_per_line < ((DWORD)width * header.bpp + 7) / 8))
+				throw "Unable to read this file";
+
 			linelength = header.bytes_per_line * header.planes;
 			pitch = (WORD)FreeImage_GetPitch(dib);
 
@@ -447,7 +450,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				WORD written;
 
 				for (WORD y = 0; y < height; y++) {
-					written = readline(*io, handle, bits, linelength, rle, ReadBuf, &ReadPos);
+					written = readline(*io, handle, line, linelength, rle, ReadBuf, &ReadPos);
+					memcpy(bits, line, MIN(written, pitch));
 
 					// skip trailing garbage at the end of the scanline
 

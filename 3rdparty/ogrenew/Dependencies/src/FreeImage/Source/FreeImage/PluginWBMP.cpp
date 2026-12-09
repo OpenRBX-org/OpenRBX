@@ -252,7 +252,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				header.ExtHeaderFields = 0x80;
 
 				while(header.ExtHeaderFields & 0x80) {
-					io->read_proc(&header.ExtHeaderFields, 1, 1, handle);
+					if (io->read_proc(&header.ExtHeaderFields, 1, 1, handle) != 1)
+						throw "Error reading WBMP header";
 
 					readExtHeader(io, handle, header.ExtHeaderFields);
 				}

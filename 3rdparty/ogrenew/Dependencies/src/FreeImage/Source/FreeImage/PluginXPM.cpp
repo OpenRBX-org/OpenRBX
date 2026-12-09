@@ -51,7 +51,8 @@ static int s_format_id;
 static BOOL
 FindChar(FreeImageIO *io, fi_handle handle, BYTE look_for) {
 	BYTE c;
-	io->read_proc(&c, sizeof(BYTE), 1, handle);
+	if( io->read_proc(&c, sizeof(BYTE), 1, handle) != 1 )
+		return FALSE;
 	while(c != look_for) {
 		if( io->read_proc(&c, sizeof(BYTE), 1, handle) != 1 )
 			return FALSE;
@@ -66,7 +67,8 @@ ReadString(FreeImageIO *io, fi_handle handle) {
 		return NULL;
 	BYTE c;
 	std::string s;
-	io->read_proc(&c, sizeof(BYTE), 1, handle);
+	if( io->read_proc(&c, sizeof(BYTE), 1, handle) != 1 )
+		return NULL;
 	while(c != '"') {
 		s += c;
 		if( io->read_proc(&c, sizeof(BYTE), 1, handle) != 1 )
@@ -174,11 +176,16 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 		}
 		free(str);
 
+		if( width < 0 || height < 0 || cpp < 0 )
+			throw "Improperly formed info string";
+
         if (colors > 256) {
 			dib = FreeImage_Allocate(width, height, 24, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK);
 		} else {
 			dib = FreeImage_Allocate(width, height, 8);
 		}
+		if(!dib)
+			throw "DIB allocation failed";
 
 		//build a map of color chars to rgb values
 		std::map<std::string,FILE_RGBA> rawpal; //will store index in Alpha if 8bpp
@@ -188,6 +195,10 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 			str = ReadString(io, handle);
 			if(!str)
 				throw "Error reading color strings";
+			if( strlen(str) < (size_t)cpp ) {
+				free(str);
+				throw "Error reading color strings";
+			}
 
 			std::string chrs(str,cpp); //create a string for the color chars using the first cpp chars
 			char *keys = str + cpp; //the color keys for these chars start after the first cpp chars
@@ -249,8 +260,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					//part of the color name.  How many named color end with a 1 or 2 character
 					//word? Probably none in our list at least.
 					while( (tmp = strchr(tmp,' ')) != NULL ) {
-						if( tmp[1] != ' ' ) {
-							if( (tmp[2] == ' ') || (tmp[2] != ' ' && tmp[3] == ' ') ) {
+						if( tmp[1] != ' ' && tmp[1] != '\0' ) {
+							if( (tmp[2] == ' ') || (tmp[2] != '\0' && tmp[3] == ' ') ) {
 								tmp[0] = '\0';
 								break;
 							}
@@ -266,7 +277,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					}
 
 					if (!FreeImage_LookupX11Color(clr,  &rgba.r, &rgba.g, &rgba.b)) {
-						sprintf(msg, "Unknown color name '%s'", str);
+						snprintf(msg, sizeof(msg), "Unknown color name '%s'", str);
 						free(str);
 						throw msg;
 					}
@@ -298,6 +309,10 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 			str = ReadString(io, handle);
 			if(!str)
 				throw "Error reading pixel strings";
+			if( (size_t)width * cpp > strlen(str) ) {
+				free(str);
+				throw "Error reading pixel strings";
+			}
 			char *pixel_ptr = str;
 
 			for(int x = 0; x < width; x++ ) {

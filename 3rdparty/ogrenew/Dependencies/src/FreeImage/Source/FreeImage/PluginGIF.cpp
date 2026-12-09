@@ -795,6 +795,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				else if( info->global_color_table_size <= 16 ) bpp = 4;
 			}
 		}
+		if( width == 0 || height == 0 ) {
+			throw "Invalid image size";
+		}
 		dib = FreeImage_Allocate(width, height, bpp);
 		if( dib == NULL ) {
 			throw "DIB allocated failed";
@@ -843,6 +846,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 		//LZW Minimum Code Size
 		io->read_proc(&b, 1, 1, handle);
+		if( b > 11 ) {
+			throw "Invalid LZW code size";
+		}
 		StringTable *stringtable = new StringTable;
 		stringtable->Initialize(b);
 

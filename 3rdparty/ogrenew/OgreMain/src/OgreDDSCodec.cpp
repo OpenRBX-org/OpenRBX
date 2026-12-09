@@ -548,6 +548,13 @@ namespace Ogre {
 			imgData->format = sourceFormat;
 		}
 
+		if (imgData->width && imgData->height && imgData->depth &&
+			imgData->width * imgData->height > 0x7FFFFFFF / imgData->depth / numFaces / 32)
+		{
+			OGRE_EXCEPT(Exception::ERR_INVALIDPARAMS, 
+				"DDS image too large!", "DDSCodec::decode");
+		}
+
 		// Calculate total size from number of mipmaps, faces and size
 		imgData->size = Image::calculateSize(imgData->num_mipmaps, numFaces, 
 			imgData->width, imgData->height, imgData->depth, imgData->format);
@@ -581,7 +588,7 @@ namespace Ogre {
 						// 4x4 block of decompressed colour
 						ColourValue tempColours[16];
 						size_t destBpp = PixelUtil::getNumElemBytes(imgData->format);
-						size_t destPitchMinus4 = dstPitch - destBpp * 4;
+						uchar* mipPtr = static_cast<uchar*>(destPtr);
 						// slices are done individually
 						for(size_t z = 0; z < depth; ++z)
 						{
@@ -614,40 +621,20 @@ namespace Ogre {
 									unpackDXTColour(sourceFormat, col, tempColours);
 
 									// write 4x4 block to uncompressed version
-									for (size_t by = 0; by < 4; ++by)
+									for (size_t by = 0; by < 4 && y + by < height; ++by)
 									{
-										for (size_t bx = 0; bx < 4; ++bx)
+										for (size_t bx = 0; bx < 4 && x + bx < width; ++bx)
 										{
 											PixelUtil::packColour(tempColours[by*4+bx],
-												imgData->format, destPtr);
-											destPtr = static_cast<void*>(
-												static_cast<uchar*>(destPtr) + destBpp);
+												imgData->format, mipPtr + ((z * height + y + by) * width + x + bx) * destBpp);
 										}
-										// advance to next row
-										destPtr = static_cast<void*>(
-											static_cast<uchar*>(destPtr) + destPitchMinus4);
-									}
-									// next block. Our dest pointer is 4 lines down
-									// from where it started
-									if (x + 4 == width)
-									{
-										// Jump back to the start of the line
-										destPtr = static_cast<void*>(
-											static_cast<uchar*>(destPtr) - destPitchMinus4);
-									}
-									else
-									{
-										// Jump back up 4 rows and 4 pixels to the
-										// right to be at the next block to the right
-										destPtr = static_cast<void*>(
-											static_cast<uchar*>(destPtr) - dstPitch * 4 + destBpp * 4);
-
 									}
 
 								}
 
 							}
 						}
+						destPtr = static_cast<void*>(mipPtr + width * height * depth * destBpp);
 
 					}
 					else
@@ -677,9 +664,9 @@ namespace Ogre {
 					assert (dstPitch <= srcPitch);
 					long srcAdvance = static_cast<long>(srcPitch) - static_cast<long>(dstPitch);
 
-					for (size_t z = 0; z < imgData->depth; ++z)
+					for (size_t z = 0; z < depth; ++z)
 					{
-						for (size_t y = 0; y < imgData->height; ++y)
+						for (size_t y = 0; y < height; ++y)
 						{
 							stream->read(destPtr, dstPitch);
 							if (srcAdvance > 0)

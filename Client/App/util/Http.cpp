@@ -297,6 +297,11 @@ bool isWebScheme(const std::string& scheme)
 	return scheme == "ftp" || scheme == "http" || scheme == "https";
 }
 
+bool isInDomain(const std::string& host, const std::string& domain)
+{
+	return host == domain || host.ends_with("." + domain);
+}
+
 struct CurlDeleter
 {
 	void operator()(CURL* curl) const { curl_easy_cleanup(curl); }
@@ -575,7 +580,7 @@ bool Http::isRobloxSite(const char* url)
 
 	if (isWebScheme(parts.scheme)) {
 		toLower(parts.host);
-		return parts.host.ends_with("roblox.com");
+		return isInDomain(parts.host, "roblox.com");
 	}
 
 	return false;
@@ -613,7 +618,7 @@ bool Http::trustCheck(const char* url)
 
 	if (isWebScheme(parts.scheme)) {
 		toLower(parts.host);
-		if (parts.host.ends_with("googlesyndication.com")) {
+		if (isInDomain(parts.host, "googlesyndication.com")) {
 			return true;
 		}
 	}

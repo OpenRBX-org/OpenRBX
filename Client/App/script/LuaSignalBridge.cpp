@@ -83,7 +83,7 @@ template <>
 int Bridge<Signals::Connection, 1>::on_index(const Signals::Connection& value, const char* name, lua_State* L)
 {
 	if (strcmp(name, "disconnect") == 0) {
-		lua_pushcclosure(L, SignalConnectionBridge::disconnect, 0);
+		lua_pushcclosure(L, SignalConnectionBridge::disconnect, "disconnect", 0);
 		return 1;
 	}
 
@@ -245,7 +245,7 @@ int SignalBridge::wait(lua_State* L)
 
 		*slot.cnction = si->connectGeneric(slot, Signals::at_front);
 
-		RobloxExtraSpace::get(L)->yieldCaptured = true;
+		ThreadData::get(L)->yieldCaptured = true;
 	}
 
 	return lua_yield(L, 0);
@@ -274,12 +274,12 @@ int Bridge<std::shared_ptr<RBX::Reflection::SignalInstance>, 0>::on_index(
 	}
 
 	if (strcmp(name, "connect") == 0) {
-		lua_pushcclosure(L, SignalBridge::connect, 0);
+		lua_pushcclosure(L, SignalBridge::connect, "connect", 0);
 		return 1;
 	}
 
 	if (strcmp(name, "wait") == 0) {
-		lua_pushcclosure(L, SignalBridge::wait, 0);
+		lua_pushcclosure(L, SignalBridge::wait, "wait", 0);
 		return 1;
 	}
 

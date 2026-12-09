@@ -313,6 +313,11 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					return NULL;
 				}
 
+				if ((height < 0) || (FreeImage_GetBPP(dib) != (unsigned)bit_count) || (FreeImage_GetPitch(dib) != (unsigned)pitch)) {
+					FreeImage_Unload(dib);
+					return NULL;
+				}
+
 				if( bmih.biBitCount <= 8 ) {
 					// read the palette data
 					io->read_proc(FreeImage_GetPalette(dib), CalculateUsedPaletteEntries(bit_count) * sizeof(RGBQUAD), 1, handle);

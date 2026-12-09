@@ -17,7 +17,7 @@ YieldingThreads::YieldingThreads(ScriptContext* context) : context(context)
 
 void YieldingThreads::queueWaiter(lua_State* L, double requestedDelay)
 {
-	RobloxExtraSpace::get(L)->yieldCaptured = true;
+	ThreadData::get(L)->yieldCaptured = true;
 
 	waitingThreads.push_back(WaitingThread(L, requestedDelay));
 }

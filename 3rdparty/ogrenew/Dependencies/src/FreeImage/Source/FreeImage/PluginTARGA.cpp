@@ -260,6 +260,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 			SwapHeader(&header);
 #endif
 
+			if (header.is_width == 0 || header.is_height == 0)
+				throw "Invalid TGA dimensions";
+
 			int line = CalculateLine(header.is_width, header.is_pixel_depth);
 			int pitch = CalculatePitch(line);
 			int alphabits = header.is_image_descriptor & 0x0f;
@@ -297,6 +300,11 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 						csize = header.cm_length * header.cm_size / 8;
 						BYTE *cmap = (BYTE*)malloc(csize * sizeof(BYTE));
 
+						if (cmap == NULL) {
+							FreeImage_Unload(dib);
+							throw "No space for color map";
+						}
+
 						io->read_proc(cmap, sizeof(BYTE), csize, handle);
 
 						// build the palette
@@ -304,7 +312,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 							case 16:
 							{
 								WORD *rgb555 = (WORD*)&cmap[0];
-								for (count = header.cm_first_entry; count < header.cm_length; count++) {						
+								for (count = header.cm_first_entry; (count < header.cm_length) && (count < 256); count++) {						
 									palette[count].rgbRed   = (BYTE)((((*rgb555 & FI16_555_RED_MASK) >> FI16_555_RED_SHIFT) * 0xFF) / 0x1F);
 									palette[count].rgbGreen = (BYTE)((((*rgb555 & FI16_555_GREEN_MASK) >> FI16_555_GREEN_SHIFT) * 0xFF) / 0x1F);
 									palette[count].rgbBlue  = (BYTE)((((*rgb555 & FI16_555_BLUE_MASK) >> FI16_555_BLUE_SHIFT) * 0xFF) / 0x1F);
@@ -316,7 +324,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 							case 24:
 							{
 								FILE_BGR *bgr = (FILE_BGR*)&cmap[0];
-								for (count = header.cm_first_entry; count < header.cm_length; count++) {
+								for (count = header.cm_first_entry; (count < header.cm_length) && (count < 256); count++) {
 									palette[count].rgbBlue  = bgr->b;
 									palette[count].rgbGreen = bgr->g;
 									palette[count].rgbRed   = bgr->r;
@@ -333,7 +341,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 								memset(trns, 0xFF, 256);
 
 								FILE_BGRA *bgra = (FILE_BGRA*)&cmap[0];
-								for (count = header.cm_first_entry; count < header.cm_length; count++) {						
+								for (count = header.cm_first_entry; (count < header.cm_length) && (count < 256); count++) {						
 									palette[count].rgbBlue  = bgra->b;									
 									palette[count].rgbGreen = bgra->g;
 									palette[count].rgbRed   = bgra->r;

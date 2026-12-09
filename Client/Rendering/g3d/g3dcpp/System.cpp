@@ -949,9 +949,9 @@ private:
 
     void flushPool(MemBlock* pool, int& poolSize) {
         for (int i = 0; i < poolSize; ++i) {
-            ::free(pool->ptr);
-            pool->ptr = NULL;
-            pool->bytes = 0;
+            ::free((uint8*)pool[i].ptr - sizeof(size_t));
+            pool[i].ptr = NULL;
+            pool[i].bytes = 0;
         }
         poolSize = 0;
     }

@@ -84,11 +84,17 @@ void BitStream::write(double value)
 void BitStream::read(float& value)
 {
 	value = std::bit_cast<float>(static_cast<std::uint32_t>(readBits(32)));
+	if (std::isnan(value)) {
+		value = 0.0f;
+	}
 }
 
 void BitStream::read(double& value)
 {
 	value = std::bit_cast<double>(readBits(64));
+	if (std::isnan(value)) {
+		value = 0.0;
+	}
 }
 
 void BitStream::readCompressed(int& value)

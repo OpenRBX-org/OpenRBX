@@ -10,6 +10,7 @@
 
 #include <G3D/Log.h>
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <list>
@@ -279,7 +280,7 @@ void SerializerV2::load(std::istream& stream, RBX::DataModel* dataModel)
 		stream.seekg(0, std::ios_base::beg);
 	}
 	else {
-		unsigned long fileFormatVersion;
+		std::uint32_t fileFormatVersion;
 		if (!stream.read((char*) &fileFormatVersion, 4).good()) {
 			throw std::runtime_error("SerializerV2::load can't read old fileFormatVersion");
 		}
@@ -287,7 +288,7 @@ void SerializerV2::load(std::istream& stream, RBX::DataModel* dataModel)
 			throw std::runtime_error("SerializerV2::load canfileFormatVersion!=1");
 		}
 
-		unsigned long contentPos = 0;
+		std::uint32_t contentPos = 0;
 		if (!stream.read((char*) &contentPos, 4).good()) {
 			throw std::runtime_error("SerializerV2::load can't read contentPos");
 		}
@@ -304,7 +305,7 @@ void SerializerV2::load(std::istream& stream, RBX::DataModel* dataModel)
 					throw std::runtime_error("SerializerV2::load error reading compound file (1)");
 				}
 
-				unsigned long contentLength;
+				std::uint32_t contentLength;
 				if (!stream.read((char*) &contentLength, 4).good()) {
 					throw std::runtime_error("SerializerV2::load error reading compound file (2)");
 				}

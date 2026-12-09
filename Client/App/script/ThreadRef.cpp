@@ -3,7 +3,6 @@
 #include "lua/LuaBridge.h"
 #include "reflection/type.h"
 
-#include <lauxlib.h>
 #include <lua.h>
 
 namespace RBX {
@@ -11,15 +10,13 @@ namespace Lua {
 
 std::shared_ptr<std::recursive_mutex> ThreadRef::syncSingleton(new std::recursive_mutex());
 
-template <>
-const char* Bridge<std::shared_ptr<ThreadRef::Node>, 1>::className = "shared_ptr<ThreadRef::Node>";
-
 void ThreadRef::addRef()
 {
 	if (L != nullptr) {
 		lua_pushthread(L);
 
-		threadId = luaL_ref(L, LUA_REGISTRYINDEX);
+		threadId = lua_ref(L, -1);
+		lua_pop(L, 1);
 	}
 }
 
@@ -44,7 +41,7 @@ void ThreadRef::addToNode()
 void ThreadRef::removeRef()
 {
 	if (L != nullptr) {
-		luaL_unref(L, LUA_REGISTRYINDEX, threadId);
+		lua_unref(L, threadId);
 
 		threadId = 0;
 		L = nullptr;
@@ -72,22 +69,6 @@ void ThreadRef::removeFromNode()
 	}
 }
 
-template <>
-void Bridge<std::shared_ptr<ThreadRef::Node>, 1>::on_newindex(
-	std::shared_ptr<ThreadRef::Node>& value, const char* name, lua_State* L
-)
-{
-	throw std::runtime_error(G3D::format("%s cannot be assigned to", name));
-}
-
-template <>
-int Bridge<std::shared_ptr<ThreadRef::Node>, 1>::on_index(
-	const std::shared_ptr<ThreadRef::Node>& value, const char* name, lua_State* L
-)
-{
-	throw std::runtime_error(G3D::format("%s is not a valid member", name));
-}
-
 void lua_pushfunction(lua_State* L, const FunctionRef& function)
 {
 	lua_rawgeti(L, LUA_REGISTRYINDEX, function.functionId);
@@ -96,7 +77,7 @@ void lua_pushfunction(lua_State* L, const FunctionRef& function)
 void FunctionRef::removeRef()
 {
 	if (functionId != 0 && thread() != nullptr) {
-		luaL_unref(thread(), LUA_REGISTRYINDEX, functionId);
+		lua_unref(thread(), functionId);
 
 		functionId = 0;
 	}
@@ -106,14 +87,7 @@ void FunctionRef::removeRef()
 
 std::shared_ptr<ThreadRef::Node> ThreadRef::Node::get(lua_State* thread)
 {
-	lua_pushlightuserdata(thread, (void*) 0x4e);
-	lua_gettable(thread, LUA_GLOBALSINDEX);
-
-	std::shared_ptr<Node>& node = Bridge<std::shared_ptr<Node>, 1>::getObject(thread, lua_gettop(thread));
-
-	lua_settop(thread, -2);
-
-	return node;
+	return ThreadData::get(thread)->node;
 }
 
 } // namespace Lua
@@ -211,7 +185,8 @@ ThreadRef::Node::~Node()
 FunctionRef& FunctionRef::operator=(const FunctionRef& other)
 {
 	if (thread() != nullptr) {
-		luaL_unref(thread(), LUA_REGISTRYINDEX, functionId);
+		lua_unref(thread(), functionId);
+		functionId = 0;
 	}
 
 	ThreadRef::operator=(other);
@@ -222,7 +197,8 @@ FunctionRef& FunctionRef::operator=(const FunctionRef& other)
 	else {
 		lua_rawgeti(thread(), LUA_REGISTRYINDEX, other.functionId);
 
-		functionId = luaL_ref(thread(), LUA_REGISTRYINDEX);
+		functionId = lua_ref(thread(), -1);
+		lua_pop(thread(), 1);
 	}
 
 	return *this;
@@ -235,15 +211,13 @@ ThreadRef::~ThreadRef()
 
 FunctionRef::FunctionRef(lua_State* L, int index) : ThreadRef(L)
 {
-	lua_pushvalue(L, index);
-
-	functionId = luaL_ref(L, LUA_REGISTRYINDEX);
+	functionId = lua_ref(L, index);
 }
 
 FunctionRef::~FunctionRef()
 {
 	if (functionId != 0 && thread() != nullptr) {
-		luaL_unref(thread(), LUA_REGISTRYINDEX, functionId);
+		lua_unref(thread(), functionId);
 	}
 }
 
@@ -255,7 +229,8 @@ FunctionRef::FunctionRef(const FunctionRef& other) : ThreadRef(other)
 	else {
 		lua_rawgeti(thread(), LUA_REGISTRYINDEX, other.functionId);
 
-		functionId = luaL_ref(thread(), LUA_REGISTRYINDEX);
+		functionId = lua_ref(thread(), -1);
+		lua_pop(thread(), 1);
 	}
 }
 
@@ -289,11 +264,7 @@ namespace Lua {
 
 std::shared_ptr<ThreadRef::Node> ThreadRef::Node::create(lua_State* thread)
 {
-	lua_pushlightuserdata(thread, (void*) 0x4e);
-
-	std::shared_ptr<Node>& node = Bridge<std::shared_ptr<Node>, 1>::pushNewObject(thread);
-
-	lua_settable(thread, LUA_GLOBALSINDEX);
+	std::shared_ptr<Node>& node = ThreadData::get(thread)->node;
 
 	node = std::shared_ptr<Node>(new Node());
 

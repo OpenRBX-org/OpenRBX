@@ -63,11 +63,6 @@ add_cxx_warning(parentheses)
 set(OPENRBX_3RDPARTY "${PROJECT_SOURCE_DIR}/3rdparty")
 
 set(OPENRBX_G3D_INCLUDE_DIR   "${PROJECT_SOURCE_DIR}/Client/Rendering/g3d/include")
-set(OPENRBX_LUA_INCLUDE_DIR   "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src")
-set(OPENRBX_G3D_EXTRA_INCLUDE_DIRS
-  "${PROJECT_SOURCE_DIR}/Client/Rendering/g3d/png"
-  "${PROJECT_SOURCE_DIR}/Client/Rendering/g3d/zlib"
-)
 
 set(OPENRBX_RUNTIME_FILES
   Client/win/AppSettings.xml
@@ -246,6 +241,7 @@ set(OPENRBX_APP_SOURCES
   Client/App/script/LuaAtomicClasses.cpp
   Client/App/script/LuaSignalBridge.cpp
   Client/App/script/LuaInstanceBridge.cpp
+  Client/App/script/LuaLibraries.cpp
   Client/App/script/LuaMemory.cpp
   Client/App/script/Script.cpp
   Client/App/script/ScriptEvent.cpp
@@ -426,8 +422,9 @@ set(OPENRBX_ENGINE_INCLUDE_DIRS
 
 set(OPENRBX_3RDPARTY_INCLUDE_DIRS
   "${OPENRBX_G3D_INCLUDE_DIR}"
-  "${OPENRBX_LUA_INCLUDE_DIR}"
-  ${OPENRBX_G3D_EXTRA_INCLUDE_DIRS}
+  "${OPENRBX_3RDPARTY}/luau/VM/include"
+  "${OPENRBX_3RDPARTY}/luau/Compiler/include"
+  "${OPENRBX_3RDPARTY}/zlib"
 )
 if (NOT WIN32)
   list(APPEND OPENRBX_3RDPARTY_INCLUDE_DIRS "${OPENRBX_3RDPARTY}/glu/include")
@@ -468,41 +465,6 @@ function(add_engine_library NAME)
   set(OPENRBX_ENGINE_LIBRARIES ${OPENRBX_ENGINE_LIBRARIES} ${NAME} PARENT_SCOPE)
 endfunction()
 
-set(OPENRBX_LUA_SOURCES
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lapi.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lauxlib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lbaselib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lcode.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ldebug.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ldo.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ldump.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lfunc.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lgc.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/liolib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/llex.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lmathlib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lmem.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lobject.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lopcodes.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lparser.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lstate.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lstring.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lstrlib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ltable.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ltablib.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/ltm.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lundump.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lvm.c"
-  "${PROJECT_SOURCE_DIR}/Client/App/lua-5.1.1/src/lzio.c"
-)
-
-set_source_files_properties(${OPENRBX_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
-
-add_engine_library(lua
-  DEFINITIONS _CRT_SECURE_NO_WARNINGS _RELEASE
-  SOURCES ${OPENRBX_LUA_SOURCES}
-)
-
 add_engine_library(app
   DEFINITIONS _CRT_SECURE_NO_WARNINGS _RELEASE
   SOURCES ${OPENRBX_APP_SOURCES}
@@ -511,6 +473,7 @@ add_engine_library(app
 if (TARGET app)
   target_include_directories(app PRIVATE "${OPENRBX_3RDPARTY}/dr_libs")
   target_link_libraries(app PRIVATE OpenAL::OpenAL openmpt stb_vorbis CURL::libcurl OpenSSL::Crypto)
+  target_link_libraries(app PUBLIC luau)
 endif()
 
 add_engine_library(network
@@ -658,7 +621,7 @@ endif()
 set(OPENRBX_OGRE "${PROJECT_SOURCE_DIR}/Client/Rendering/OgreSDK")
 
 set(OPENRBX_CLIENT_ENGINE_LIBRARIES)
-foreach(lib rbxview renderlib rbxviewnew renderlibnew network_client app appdraw_rbxgfx appdraw appdraw_client lua)
+foreach(lib rbxview renderlib rbxviewnew renderlibnew network_client app appdraw_rbxgfx appdraw appdraw_client)
   if (TARGET ${lib})
     list(APPEND OPENRBX_CLIENT_ENGINE_LIBRARIES ${lib})
   endif()

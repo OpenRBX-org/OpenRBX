@@ -230,12 +230,14 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 		while (size) {
 			DWORD ch_type,ch_size;
 
-			io->read_proc(&ch_type, 4, 1, handle);
+			if (io->read_proc(&ch_type, 4, 1, handle) != 1)
+				break;
 #ifndef FREEIMAGE_BIGENDIAN
 			SwapLong(&ch_type);
 #endif
 
-			io->read_proc(&ch_size,4,1,handle );
+			if (io->read_proc(&ch_size,4,1,handle ) != 1)
+				break;
 #ifndef FREEIMAGE_BIGENDIAN
 			SwapLong(&ch_size);
 #endif
@@ -277,7 +279,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 				RGBQUAD *pal = FreeImage_GetPalette(dib);
 
-				for (unsigned k = 0; k < ch_size / 3; k++) {					
+				for (unsigned k = 0; (pal != NULL) && (k < ch_size / 3) && (k < 256); k++) {					
 					io->read_proc(&pal[k].rgbRed, 1, 1, handle );
 					io->read_proc(&pal[k].rgbGreen, 1, 1, handle );
 					io->read_proc(&pal[k].rgbBlue, 1, 1, handle );
@@ -302,19 +304,24 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 							BYTE byte;
 
 							while (number_of_bytes_written < line) {
-								io->read_proc(&rle_count, 1, 1, handle);
+								if (io->read_proc(&rle_count, 1, 1, handle) != 1)
+									return dib;
 
 								if (rle_count < 128) {
 									for (int k = 0; k < rle_count + 1; k++) {
 										io->read_proc(&byte, 1, 1, handle);
 
-										bits[number_of_bytes_written++] += byte;
+										if (number_of_bytes_written < line)
+											bits[number_of_bytes_written] += byte;
+										number_of_bytes_written++;
 									}
 								} else if (rle_count > 128) {
 									io->read_proc(&byte, 1, 1, handle);
 
 									for (int k = 0; k < 257 - rle_count; k++) {
-										bits[number_of_bytes_written++] += byte;
+										if (number_of_bytes_written < line)
+											bits[number_of_bytes_written] += byte;
+										number_of_bytes_written++;
 									}
 								}
 							}
@@ -334,6 +341,10 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					unsigned plane_size = n_width/8;
 					unsigned src_size = plane_size * planes;
 					BYTE *src = (BYTE*)malloc(src_size);
+					if (src == NULL) {
+						FreeImage_Unload(dib);
+						return NULL;
+					}
 					BYTE *dest = FreeImage_GetBits(dib);
 
 					dest += FreeImage_GetPitch(dib) * height;
@@ -421,6 +432,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			io->seek_proc(handle, ch_end - io->tell_proc(handle), SEEK_CUR);
 
+			if ((size < 8) || (ch_size > size - 8))
+				break;
 			size -= ch_size + 8;
 		}
 

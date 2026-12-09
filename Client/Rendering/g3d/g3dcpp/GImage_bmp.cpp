@@ -9,6 +9,7 @@
 #include "G3D/BinaryInput.h"
 #include "G3D/BinaryOutput.h"
 #include "G3D/Log.h"
+#include <limits.h>
 
 namespace G3D {
 
@@ -200,8 +201,11 @@ void GImage::decodeBMP(
         input.skip(12);
 
         int numColors = input.readUInt32();
+        if ((numColors < 0) || (numColors > 256)) {
+            throw Error("BMP palette is corrupted", input.getFilename());
+        }
 
-        palette = (uint8*)System::malloc(numColors * 3);
+        palette = (uint8*)System::calloc(256 * 3, 1);
         debugAssert(palette);
 
         // Skip past the end of the header to the palette info
@@ -238,8 +242,16 @@ void GImage::decodeBMP(
         hDir   = -1;
     }
 
+    if ((width < 0) || (height < 0) || ((height > 0) && (width > INT_MAX / 3 / height))) {
+        System::free(palette);
+        throw Error("Invalid BMP dimensions", input.getFilename());
+    }
+
     _byte = (uint8*)System::malloc(width * height * 3);
-    debugAssert(_byte);
+    if (!_byte) {
+        System::free(palette);
+        throw Error("Out of memory decoding BMP.", input.getFilename());
+    }
 
     int BMScanWidth;
     int BMPadding;
@@ -448,6 +460,10 @@ void GImage::decodeICO(
 	channels = 4;
 
 	debugAssert(count > 0);
+
+    if (input.getPosition() + count * 16 > input.getLength()) {
+        throw Error("ICO file is corrupted", input.getFilename());
+    }
 
     const uint8* headerBuffer = input.getCArray() + input.getPosition();
     int maxWidth = 0, maxHeight = 0;

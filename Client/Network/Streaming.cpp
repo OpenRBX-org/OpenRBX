@@ -5,6 +5,7 @@
 #include "v8tree/Instance.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <stdexcept>
 
@@ -308,6 +309,9 @@ BitStream& operator>> <G3D::CoordinateFrame>(BitStream& stream, G3D::CoordinateF
 
 	if (isAxisAligned) {
 		int orientId = static_cast<int>(stream.readBits(6));
+		if (orientId >= 36 || orientId / 6 % 3 == orientId % 6 % 3) {
+			throw std::runtime_error("Bad orientation");
+		}
 		Math::idToMatrix3(orientId, value.rotation);
 	}
 	else {
@@ -316,6 +320,8 @@ BitStream& operator>> <G3D::CoordinateFrame>(BitStream& stream, G3D::CoordinateF
 		q.toRotationMatrix(value.rotation);
 		Math::orthonormalizeIfNecessary(value.rotation);
 	}
+
+	rationalize(value);
 
 	return stream;
 }
@@ -411,16 +417,30 @@ void StringReceiver::receive(BitStream& stream, std::string& value)
 	}
 }
 
+static bool isScopeName(const std::string& scope)
+{
+	return scope.size() == 35 && scope.starts_with("RBX") && std::all_of(scope.begin() + 3, scope.end(), [](char c) {
+			   return std::isxdigit(static_cast<unsigned char>(c));
+		   });
+}
+
 void IdSerializer::deserializeId(BitStream& stream, Guid::Data& id)
 {
-	scopeNames.receive(stream, id.scope);
+	std::string scope;
+	scopeNames.receive(stream, scope);
 
-	if (id.scope != &Name::getNullName()) {
-		id.index = static_cast<int>(stream.readBits(24));
-	}
-	else {
+	if (scope.empty()) {
+		id.scope = &Name::getNullName();
 		id.index = 0;
+		return;
 	}
+
+	if (!isScopeName(scope)) {
+		throw std::runtime_error("Replication: Bad scope name");
+	}
+
+	id.scope = &Name::declare(scope.c_str(), -1);
+	id.index = static_cast<int>(stream.readBits(24));
 }
 
 void StringSender::send(BitStream& stream, const std::string& value)

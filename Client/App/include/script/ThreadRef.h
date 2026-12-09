@@ -3,6 +3,7 @@
 
 #include "lua/LuaBridge.h"
 #include "reflection/type.h"
+#include "security/SecurityContext.h"
 
 #include <memory>
 #include <mutex>
@@ -96,26 +97,16 @@ private:
 
 void lua_pushfunction(lua_State* L, const FunctionRef& ref);
 
-template <>
-int Bridge<std::shared_ptr<ThreadRef::Node>, 1>::on_index(
-	const std::shared_ptr<ThreadRef::Node>& value, const char* name, lua_State* L
-);
-
-template <>
-void Bridge<std::shared_ptr<ThreadRef::Node>, 1>::on_newindex(
-	std::shared_ptr<ThreadRef::Node>& value, const char* name, lua_State* L
-);
-
-template <>
-inline int Bridge<std::shared_ptr<ThreadRef::Node>, 1>::on_tostring(
-	const std::shared_ptr<ThreadRef::Node>& value, lua_State* L
-)
-{
-	lua_pushstring(L, "ThreadRef");
-	return 1;
-}
-
 FunctionRef lua_tofunction(lua_State* L, int index);
+
+struct ThreadData
+{
+	Security::Identities identity = Security::Anonymous;
+	bool yieldCaptured = false;
+	std::shared_ptr<ThreadRef::Node> node;
+
+	static ThreadData* get(lua_State* L) { return static_cast<ThreadData*>(lua_getthreaddata(L)); }
+};
 
 } // namespace Lua
 

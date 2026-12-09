@@ -196,7 +196,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 	FIBITMAP *dib = NULL;
 	BYTE *bits;			// Pointer to dib data
-	WORD x, y;
+	DWORD x, y;
 
 	if (handle) {
 		try {
@@ -221,6 +221,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			if (header.magic != RAS_MAGIC)
 				throw "Invalid magic number";
+
+			if ((header.width > 0xFFFFFFFF / 4) || (header.height > 0x7FFFFFFF))
+				throw "Invalid size";
 
 			// Allocate a new DIB
 
@@ -312,7 +315,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 					io->read_proc(r, 3 * numcolors, 1, handle);
 
-					for (int i = 0; i < numcolors; i++) {
+					for (int i = 0; (pal != NULL) && (i < numcolors); i++) {
 						pal[i].rgbRed	= r[i];
 						pal[i].rgbGreen = g[i];
 						pal[i].rgbBlue	= b[i];
@@ -374,6 +377,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					BYTE *buf, *bp;
 
 					buf = (BYTE*)malloc(header.width * 3);
+					if (buf == NULL)
+						throw "DIB allocation failed";
 
 					for (y = 0; y < header.height; y++) {
 						bits = FreeImage_GetBits(dib) + (header.height - 1 - y) * pitch;
@@ -413,6 +418,8 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					BYTE *buf, *bp;
 
 					buf = (BYTE*)malloc(header.width * 4);
+					if (buf == NULL)
+						throw "DIB allocation failed";
 
 					for (y = 0; y < header.height; y++) {
 						bits = FreeImage_GetBits(dib) + (header.height - 1 - y) * pitch;

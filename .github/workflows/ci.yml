@@ -18,7 +18,6 @@ jobs:
       - name: Run clang-format
         run: |
           find WebService Client \( -iname '*.h' -o -iname '*.cpp' \) \
-            -not -path 'Client/App/lua-5.1.1/*' \
             -not -path 'Client/Rendering/g3d/*' \
             -not -path 'Client/Rendering/OgreSDK/*' \
             -not -path 'Client/win/Scintilla*' | xargs -r \

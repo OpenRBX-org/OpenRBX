@@ -213,7 +213,7 @@ public:
 	{
 		std::shared_ptr<Instance> t = handle.getTarget();
 
-		setValue(propertyOwner, static_cast<T*>(t.get()));
+		setValue(propertyOwner, dynamic_cast<T*>(t.get()));
 	}
 
 private:

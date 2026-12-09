@@ -9,6 +9,7 @@
 #include "G3D/BinaryInput.h"
 #include "G3D/BinaryOutput.h"
 #include "G3D/Log.h"
+#include <limits.h>
 
 namespace G3D {
 
@@ -137,8 +138,14 @@ void GImage::decodeTGA(
     // Image ID
     input.skip(IDLength);
 
+    if ((width < 0) || (height < 0) || ((height > 0) && (width > INT_MAX / channels / height))) {
+        throw Error("Invalid TGA dimensions", input.getFilename());
+    }
+
     _byte = (uint8*)System::malloc(width * height * channels);
-    debugAssert(_byte);
+    if (!_byte) {
+        throw Error("Out of memory decoding TGA.", input.getFilename());
+    }
 	
     // Pixel data
     int x;

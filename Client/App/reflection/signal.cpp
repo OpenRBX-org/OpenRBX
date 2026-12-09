@@ -30,7 +30,8 @@ SignalInstance* SignalDescriptor::findSignalInstance(const SignalSource* source)
 }
 
 SignalDescriptor::SignalDescriptor(ClassDescriptor& classDescriptor, const char* name)
-	: MemberDescriptor(classDescriptor, name, "Signals"), signalCreatedHook(nullptr)
+	: MemberDescriptor(classDescriptor, name, "Signals"), signalCreatedHook(nullptr),
+	  security(FunctionDescriptor::AnyCaller)
 {
 	classDescriptor.MemberDescriptorContainer<SignalDescriptor>::declare(this);
 }

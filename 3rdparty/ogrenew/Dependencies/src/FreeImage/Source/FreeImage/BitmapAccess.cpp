@@ -114,9 +114,9 @@ void FreeImage_Aligned_Free(void* mem) {
 Calculate the size of a FreeImage image. 
 Align the palette and the pixels on a FIBITMAP_ALIGNMENT bytes alignment boundary.
 */
-static unsigned 
+static size_t 
 FreeImage_GetImageSize(int width, int height, int bpp) {
-	unsigned dib_size = sizeof(FREEIMAGEHEADER); 
+	size_t dib_size = sizeof(FREEIMAGEHEADER); 
 	dib_size += (dib_size % FIBITMAP_ALIGNMENT ? FIBITMAP_ALIGNMENT - dib_size % FIBITMAP_ALIGNMENT : 0);  
 	dib_size += FIBITMAP_ALIGNMENT - sizeof(BITMAPINFOHEADER) % FIBITMAP_ALIGNMENT; 
 	dib_size += sizeof(BITMAPINFOHEADER);  
@@ -124,7 +124,10 @@ FreeImage_GetImageSize(int width, int height, int bpp) {
 	dib_size += sizeof(RGBQUAD) * CalculateUsedPaletteEntries(bpp);  
 	dib_size += (dib_size % FIBITMAP_ALIGNMENT ? FIBITMAP_ALIGNMENT - dib_size % FIBITMAP_ALIGNMENT : 0);  
 	// pixels are aligned on a 16 bytes boundary
-	dib_size += CalculatePitch(CalculateLine(width, bpp)) * height; 
+	size_t pitch = (((size_t)width * bpp + 7) / 8 + 3) & ~(size_t)3;
+	if (width < 0 || (pitch != 0 && (size_t)height > (0x7FFFFFFF - dib_size) / pitch))
+		return 0;
+	dib_size += pitch * height; 
 
 	return dib_size;
 }
@@ -200,9 +203,9 @@ FreeImage_AllocateT(FREE_IMAGE_TYPE type, int width, int height, int bpp, unsign
 		// palette is aligned on a 16 bytes boundary
 		// pixels are aligned on a 16 bytes boundary
 
-		unsigned dib_size = FreeImage_GetImageSize(width, height, bpp); 
+		size_t dib_size = FreeImage_GetImageSize(width, height, bpp); 
 
-		bitmap->data = (BYTE *)FreeImage_Aligned_Malloc(dib_size * sizeof(BYTE), FIBITMAP_ALIGNMENT);
+		bitmap->data = dib_size ? (BYTE *)FreeImage_Aligned_Malloc(dib_size * sizeof(BYTE), FIBITMAP_ALIGNMENT) : NULL;
 
 		if (bitmap->data != NULL) {
 			memset(bitmap->data, 0, dib_size);
@@ -317,7 +320,7 @@ FreeImage_Clone(FIBITMAP *dib) {
 		// palette is aligned on a 16 bytes boundary
 		// pixels are aligned on a 16 bytes boundary
 
-		unsigned dib_size = FreeImage_GetImageSize(width, height, bpp); 
+		size_t dib_size = FreeImage_GetImageSize(width, height, bpp); 
 
 		// copy the bitmap + internal pointers (remember to restore new_dib internal pointers later)
 		memcpy(new_dib->data, dib->data, dib_size);

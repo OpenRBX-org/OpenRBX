@@ -119,45 +119,42 @@ inline void Bridge<G3D::Vector3, 1>::registerClass(lua_State* L)
 	luaL_newmetatable(L, className);
 
 	lua_pushstring(L, "__index");
-	lua_pushcfunction(L, on_index);
+	lua_pushcfunction(L, on_index, "__index");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__newindex");
-	lua_pushcfunction(L, on_newindex);
-	lua_settable(L, -3);
-
-	lua_pushstring(L, "__gc");
-	lua_pushcfunction(L, on_gc);
+	lua_pushcfunction(L, on_newindex, "__newindex");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__eq");
-	lua_pushcfunction(L, on_eq);
+	lua_pushcfunction(L, on_eq, "__eq");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__tostring");
-	lua_pushcfunction(L, on_tostring);
+	lua_pushcfunction(L, on_tostring, "__tostring");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__add");
-	lua_pushcfunction(L, Vector3Bridge::on_add);
+	lua_pushcfunction(L, Vector3Bridge::on_add, "__add");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__sub");
-	lua_pushcfunction(L, Vector3Bridge::on_sub);
+	lua_pushcfunction(L, Vector3Bridge::on_sub, "__sub");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__mul");
-	lua_pushcfunction(L, Vector3Bridge::on_mul);
+	lua_pushcfunction(L, Vector3Bridge::on_mul, "__mul");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__div");
-	lua_pushcfunction(L, Vector3Bridge::on_div);
+	lua_pushcfunction(L, Vector3Bridge::on_div, "__div");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__unm");
-	lua_pushcfunction(L, Vector3Bridge::on_unm);
+	lua_pushcfunction(L, Vector3Bridge::on_unm, "__unm");
 	lua_settable(L, -3);
 
+	lua_setreadonly(L, -1, true);
 	lua_pop(L, 1);
 }
 
@@ -167,41 +164,38 @@ inline void Bridge<G3D::CoordinateFrame, 1>::registerClass(lua_State* L)
 	luaL_newmetatable(L, className);
 
 	lua_pushstring(L, "__index");
-	lua_pushcfunction(L, on_index);
+	lua_pushcfunction(L, on_index, "__index");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__newindex");
-	lua_pushcfunction(L, on_newindex);
-	lua_settable(L, -3);
-
-	lua_pushstring(L, "__gc");
-	lua_pushcfunction(L, on_gc);
+	lua_pushcfunction(L, on_newindex, "__newindex");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__eq");
-	lua_pushcfunction(L, on_eq);
+	lua_pushcfunction(L, on_eq, "__eq");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__tostring");
-	lua_pushcfunction(L, on_tostring);
+	lua_pushcfunction(L, on_tostring, "__tostring");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__add");
-	lua_pushcfunction(L, CoordinateFrameBridge::on_add);
+	lua_pushcfunction(L, CoordinateFrameBridge::on_add, "__add");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__sub");
-	lua_pushcfunction(L, CoordinateFrameBridge::on_sub);
+	lua_pushcfunction(L, CoordinateFrameBridge::on_sub, "__sub");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__mul");
-	lua_pushcfunction(L, CoordinateFrameBridge::on_mul);
+	lua_pushcfunction(L, CoordinateFrameBridge::on_mul, "__mul");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "inverse");
-	lua_pushcfunction(L, CoordinateFrameBridge::on_inverse);
+	lua_pushcfunction(L, CoordinateFrameBridge::on_inverse, "inverse");
 	lua_settable(L, -3);
 
+	lua_setreadonly(L, -1, true);
 	lua_pop(L, 1);
 }
 

@@ -25,6 +25,8 @@
 #include "FreeImage.h"
 #include "Utilities.h"
 
+#include <limits.h>
+
 // ==========================================================
 // Internal functions
 // ==========================================================
@@ -72,7 +74,8 @@ Get a char from the stream
 static int 
 readChar(FreeImageIO *io, fi_handle handle) {
 	BYTE c;
-	io->read_proc(&c, 1, 1, handle);
+	if(io->read_proc(&c, 1, 1, handle) != 1)
+		return EOF;
 	return c;
 }
 
@@ -109,7 +112,7 @@ readXBMFile(FreeImageIO *io, fi_handle handle, int *widthP, int *heightP, char *
 	
 	while(!found_declaration && !eof) {
 
-		if( readLine(line, MAX_LINE, io, handle) == NULL) {
+		if( readLine(line, MAX_LINE - 1, io, handle) == NULL) {
 			eof = TRUE;
 		}
 		else {
@@ -145,9 +148,9 @@ readXBMFile(FreeImageIO *io, fi_handle handle, int *widthP, int *heightP, char *
 	if(!found_declaration) 
 		return( ERR_XBM_DECL );
 
-	if(*widthP == -1 )
+	if(*widthP < 0 || *widthP > INT_MAX - 7 )
 		return( ERR_XBM_WIDTH );
-	if( *heightP == -1 )
+	if( *heightP < 0 )
 		return( ERR_XBM_HEIGHT );
 
 	padding = 0;
@@ -155,6 +158,9 @@ readXBMFile(FreeImageIO *io, fi_handle handle, int *widthP, int *heightP, char *
 		padding = 1;
 
 	bytes_per_line = (*widthP + 7) / 8 + padding;
+
+	if( *heightP && bytes_per_line > INT_MAX / *heightP )
+		return( ERR_XBM_MEMORY );
 
 	raster_length =  bytes_per_line * *heightP;
 	*dataP = (char*) malloc( raster_length );

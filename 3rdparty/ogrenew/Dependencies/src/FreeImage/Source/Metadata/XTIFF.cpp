@@ -27,7 +27,7 @@
 #pragma warning (disable : 4786) // identifier was truncated to 'number' characters
 #endif
 
-#include "../LibTIFF/tiffiop.h"
+#include <tiffiop.h>
 
 #include "FreeImage.h"
 #include "Utilities.h"
@@ -204,7 +204,7 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 	count = (short) TIFFGetTagListCount(tif);
     for(i = 0; i < count; i++) {
         ttag_t tag = TIFFGetTagListEntry(tif, i);
-        const TIFFFieldInfo *fip;
+        const TIFFField *fip;
         uint32 value_count;
         int mem_alloc = 0;
         void *raw_data;
@@ -220,8 +220,15 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 			continue;
 		
 		if(fip->field_passcount) {
-			if(TIFFGetField(tif, tag, &value_count, &raw_data) != 1)
-				continue;
+			if(fip->field_readcount == TIFF_VARIABLE2) {
+				if(TIFFGetField(tif, tag, &value_count, &raw_data) != 1)
+					continue;
+			} else {
+				uint16 short_count = 0;
+				if(TIFFGetField(tif, tag, &short_count, &raw_data) != 1)
+					continue;
+				value_count = short_count;
+			}
 		} else {
 			if (fip->field_readcount == TIFF_VARIABLE || fip->field_readcount == TIFF_VARIABLE2)
 				value_count = 1;
@@ -237,7 +244,7 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 				if(TIFFGetField(tif, tag, &raw_data) != 1)
 					continue;
 			} else {
-				raw_data = _TIFFmalloc(_TIFFDataSize(fip->field_type) * value_count);
+				raw_data = _TIFFmalloc(TIFFFieldSetGetSize(fip) * value_count);
 				mem_alloc = 1;
 				if(TIFFGetField(tif, tag, raw_data) != 1) {
 					_TIFFfree(raw_data);
@@ -319,8 +326,8 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 				// LibTIFF converts rational to floats : reconvert floats to rationals
 				DWORD *rvalue = (DWORD*)malloc(2 * value_count * sizeof(DWORD));
 				for(uint32 i = 0; i < value_count; i++) {
-					float *fv = (float*)raw_data;
-					FIRational rational(fv[i]);
+					float fv = TIFFFieldSetGetSize(fip) == sizeof(double) ? (float)((double*)raw_data)[i] : ((float*)raw_data)[i];
+					FIRational rational(fv);
 					rvalue[2*i] = rational.getNumerator();
 					rvalue[2*i+1] = rational.getDenominator();
 				}
@@ -337,8 +344,8 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 				// LibTIFF converts rational to floats : reconvert floats to rationals
 				LONG *rvalue = (LONG*)malloc(2 * value_count * sizeof(LONG));
 				for(uint32 i = 0; i < value_count; i++) {
-					float *fv = (float*)raw_data;
-					FIRational rational(fv[i]);
+					float fv = TIFFFieldSetGetSize(fip) == sizeof(double) ? (float)((double*)raw_data)[i] : ((float*)raw_data)[i];
+					FIRational rational(fv);
 					rvalue[2*i] = rational.getNumerator();
 					rvalue[2*i+1] = rational.getDenominator();
 				}
@@ -364,8 +371,12 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 				FreeImage_SetTagValue(fitag, raw_data);
 				break;
 
-			default:
+			case TIFF_ASCII:
 			{
+				if(raw_data == NULL) {
+					FreeImage_DeleteTag(fitag);
+					continue;
+				}
 				int length = strlen((char*)raw_data) + 1;
 				FreeImage_SetTagType(fitag, FIDT_ASCII);
 				FreeImage_SetTagLength(fitag, length);
@@ -373,6 +384,12 @@ BOOL tiff_read_exif_tags(TIFF *tif, TagLib::MDMODEL md_model, FIBITMAP *dib) {
 				FreeImage_SetTagValue(fitag, raw_data);
 			}
 			break;
+
+			default:
+				FreeImage_DeleteTag(fitag);
+				if(mem_alloc)
+					_TIFFfree(raw_data);
+				continue;
 		}
 
 		const char *description = tagLib.getTagDescription(md_model, (WORD)tag);

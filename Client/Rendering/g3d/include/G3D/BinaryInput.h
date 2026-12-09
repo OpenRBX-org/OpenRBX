@@ -127,6 +127,9 @@ private:
     /** Verifies that at least this number of bytes can be read.*/
     inline void prepareToRead(size_t bytes) {
         debugAssertM((int)pos + (int)bytes + (int)alreadyRead <= (int)length, "Read past end of file.");
+        if (bytes > (size_t)length || (size_t)pos + alreadyRead > (size_t)length - bytes) {
+            throw std::string("Read past end of file.");
+        }
 
         if ((int)pos + (int)bytes > (int)bufferLength) {
             loadIntoMemory((int)pos + (int)alreadyRead, (int)bytes);    
@@ -233,6 +236,9 @@ public:
      */
     inline void setPosition(int p) {
         debugAssertM(p <= length, "Read past end of file");
+        if ((p < 0) || (p > length)) {
+            throw std::string("Read past end of file.");
+        }
         pos = (int)p - (int)alreadyRead;
         if ((pos < 0) || (pos > bufferLength)) {
             loadIntoMemory((int)pos + (int)alreadyRead);

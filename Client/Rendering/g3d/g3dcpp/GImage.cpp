@@ -14,7 +14,9 @@
 #include "G3D/BinaryOutput.h"
 #include "G3D/Log.h"
 
-#include "../png/png.h"
+#include <png.h>
+#include <limits.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <assert.h>
 #include <sys/types.h>
@@ -259,8 +261,15 @@ void GImage::decodePCX(
         throw GImage::Error("Only 8-bit paletted and 24-bit PCX files supported.", input.getFilename());
     }
 
+    if ((width < 0) || (height < 0) || ((height > 0) && (width > INT_MAX / 3 / height))) {
+        throw GImage::Error("PCX file is corrupted", input.getFilename());
+    }
+
 	// Prepare the pointer object for the pixel data
     _byte = (uint8*)System::malloc(width * height * 3);
+    if (!_byte) {
+        throw GImage::Error("Out of memory decoding PCX.", input.getFilename());
+    }
 
     if ((paletteType == 1) && (planes == 3)) {
 
@@ -284,8 +293,7 @@ void GImage::decodePCX(
                     }
 
                     // Set the whole run
-                    for (int i = length - 1; i >= 0; --i, ++p) {
-                        debugAssert(p < width * height);
+                    for (int i = length - 1; (i >= 0) && (p < width * height); --i, ++p) {
                         pixel[p][plane] = value;
                     }
                 }
@@ -330,8 +338,7 @@ void GImage::decodePCX(
             Color3uint8 color = palette[index];
 
             // Set the whole run
-            for (int i = length - 1; i >= 0; --i, ++p) {
-                debugAssert(p < width * height);
+            for (int i = length - 1; (i >= 0) && (p < width * height); --i, ++p) {
                 pixel[p] = color;
             }
 

@@ -20,7 +20,7 @@
 // Use at your own risk!
 // ==========================================================
 
-#include "../LibTIFF/tiffiop.h"
+#include <tiffiop.h>
 
 #include "FreeImage.h"
 #include "Utilities.h"
@@ -132,15 +132,18 @@ copyFaxFile(FreeImageIO *io, fi_handle handle, TIFF* tifin, uint32 xsize, int st
 
 		(*tifin->tif_setupdecode)(tifin);
 		(*tifin->tif_predecode)(tifin, (tsample_t) 0);
-		tifin->tif_row = 0;
+		tifin->tif_dir.td_row = 0;
 		badfaxlines = 0;
 		badfaxrun = 0;
 
 		_TIFFmemset(refbuf, 0, linesize);
 		row = 0;
 		badrun = 0;		// current run of bad lines 
+		tsize_t lastcc = tifin->tif_rawcc;
 		while (tifin->tif_rawcc > 0) {
 			ok = (*tifin->tif_decoderow)(tifin, rowbuf, linesize, 0);
+			if (ok <= 0 && tifin->tif_rawcc == lastcc)
+				break;
 			if (!ok) {
 				badfaxlines++;
 				badrun++;
@@ -152,7 +155,8 @@ copyFaxFile(FreeImageIO *io, fi_handle handle, TIFF* tifin, uint32 xsize, int st
 				badrun = 0;
 				_TIFFmemcpy(refbuf, rowbuf, linesize);
 			}
-			tifin->tif_row++;
+			tifin->tif_dir.td_row++;
+			lastcc = tifin->tif_rawcc;
 
 			FreeImage_WriteMemory(rowbuf, linesize, 1, memory);
 			row++;

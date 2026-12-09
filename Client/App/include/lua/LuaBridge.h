@@ -4,15 +4,50 @@
 #include "util/Utilities.h"
 
 #include <G3D/format.h>
-#include <lauxlib.h>
 #include <lua.h>
+#include <lualib.h>
 #include <memory>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 struct lua_State;
 
 namespace RBX::Lua {
+
+void deferDestruction(lua_State* L, std::shared_ptr<void> object);
+
+template <class T>
+std::shared_ptr<void> releaseObject(T& object)
+{
+	return std::make_shared<T>(std::move(object));
+}
+
+template <class T>
+std::shared_ptr<void> releaseObject(std::shared_ptr<T>& object)
+{
+	return std::move(object);
+}
+
+template <class T>
+void destroyObject(lua_State* L, void* data)
+{
+	T& object = *static_cast<T*>(data);
+	deferDestruction(L, releaseObject(object));
+	object.~T();
+}
+
+template <class T>
+void* newObject(lua_State* L)
+{
+	if constexpr (std::is_trivially_destructible_v<T>) {
+		return lua_newuserdata(L, sizeof(T));
+	}
+	else {
+		return lua_newuserdatadtor(L, sizeof(T), destroyObject<T>);
+	}
+}
 
 template <class T, int Tag>
 class Bridge
@@ -43,7 +78,6 @@ protected:
 	static int on_tostring(lua_State* L);
 	static int on_tostring(const T& value, lua_State* L);
 
-	static int on_gc(lua_State* L);
 	static int on_eq(lua_State* L);
 
 	static const char* className;
@@ -52,9 +86,7 @@ protected:
 template <class T, int Tag>
 T& Bridge<T, Tag>::pushNewObject(lua_State* L)
 {
-	T* object = static_cast<T*>(lua_newuserdata(L, sizeof(T)));
-
-	new (object) T();
+	T* object = new (newObject<T>(L)) T();
 
 	lua_getfield(L, LUA_REGISTRYINDEX, className);
 	lua_setmetatable(L, -2);
@@ -68,27 +100,24 @@ void Bridge<T, Tag>::registerClass(lua_State* L)
 	luaL_newmetatable(L, className);
 
 	lua_pushstring(L, "__index");
-	lua_pushcfunction(L, on_index);
+	lua_pushcfunction(L, on_index, "__index");
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "__newindex");
-	lua_pushcfunction(L, on_newindex);
-	lua_settable(L, -3);
-
-	lua_pushstring(L, "__gc");
-	lua_pushcfunction(L, on_gc);
+	lua_pushcfunction(L, on_newindex, "__newindex");
 	lua_settable(L, -3);
 
 	if (Tag == 1) {
 		lua_pushstring(L, "__eq");
-		lua_pushcfunction(L, on_eq);
+		lua_pushcfunction(L, on_eq, "__eq");
 		lua_settable(L, -3);
 	}
 
 	lua_pushstring(L, "__tostring");
-	lua_pushcfunction(L, on_tostring);
+	lua_pushcfunction(L, on_tostring, "__tostring");
 	lua_settable(L, -3);
 
+	lua_setreadonly(L, -1, true);
 	lua_pop(L, 1);
 }
 
@@ -96,9 +125,7 @@ template <class T, int Tag>
 template <class U>
 U* Bridge<T, Tag>::pushNewObject(lua_State* L, U param1)
 {
-	U* data = static_cast<U*>(lua_newuserdata(L, sizeof(U)));
-
-	new (data) U(param1);
+	U* data = new (newObject<U>(L)) U(param1);
 
 	lua_getfield(L, LUA_REGISTRYINDEX, className);
 	lua_setmetatable(L, -2);
@@ -112,31 +139,19 @@ bool Bridge<T, Tag>::getValue(lua_State* L, unsigned int index, U& value)
 {
 	const void* userdata = lua_touserdata(L, index);
 
-	if (userdata != nullptr) {
-		if (lua_getmetatable(L, index)) {
-			lua_getfield(L, LUA_REGISTRYINDEX, className);
+	if (userdata != nullptr && lua_getmetatable(L, index)) {
+		lua_getfield(L, LUA_REGISTRYINDEX, className);
 
-			if (lua_rawequal(L, -1, -2)) {
-				lua_settop(L, -3);
+		const bool matches = lua_rawequal(L, -1, -2) != 0;
+		lua_pop(L, 2);
 
-				value = *static_cast<const T*>(userdata);
-				return true;
-			}
-		}
-		else {
-			lua_settop(L, -2);
+		if (matches) {
+			value = *static_cast<const T*>(userdata);
+			return true;
 		}
 	}
 
 	return false;
-}
-
-template <class T, int Tag>
-int Bridge<T, Tag>::on_gc(lua_State* L)
-{
-	getObject(L, 1).~T();
-
-	return 0;
 }
 
 template <class T, int Tag>

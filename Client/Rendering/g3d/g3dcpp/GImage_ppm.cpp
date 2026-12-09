@@ -11,6 +11,7 @@
 #include "G3D/TextInput.h"
 #include "G3D/TextOutput.h"
 #include "G3D/Log.h"
+#include <limits.h>
 
 namespace G3D {
 
@@ -87,6 +88,7 @@ void GImage::decodePPMASCII(
 
     if ((ppmWidth < 0) ||
         (ppmHeight < 0) ||
+        ((ppmHeight > 0) && (ppmWidth > INT_MAX / 3 / ppmHeight)) ||
         (maxColor <= 0)) {
         throw GImage::Error("Invalid PPM Header.", input.getFilename());
     }
@@ -101,6 +103,9 @@ void GImage::decodePPMASCII(
     this->channels = 3;
     // always scale down to 1 byte per channel
     this->_byte = (uint8*)System::malloc(width * height * 3);
+    if (!this->_byte) {
+        throw GImage::Error("Out of memory decoding PPM.", input.getFilename());
+    }
 
     // Read in the image data.  I am not validating if the values match the maxColor
     // requirements.  I only scale if needed to fit within the byte available.
@@ -170,7 +175,8 @@ void GImage::decodePPM(
     if ((w < 0) ||
         (h < 0) ||
         (w > 100000) ||
-        (h > 100000)) {
+        (h > 100000) ||
+        ((h > 0) && (w > INT_MAX / 3 / h))) {
         throw GImage::Error("Invalid PPM size in header.", input.getFilename());
     }
 

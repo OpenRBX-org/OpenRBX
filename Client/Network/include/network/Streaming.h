@@ -120,7 +120,7 @@ public:
 	{
 		std::string s;
 		receive(stream, s);
-		value = &Name::declare(s.c_str(), -1);
+		value = &Name::lookup(s);
 	}
 };
 

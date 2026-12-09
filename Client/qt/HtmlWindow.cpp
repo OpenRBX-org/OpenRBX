@@ -302,6 +302,7 @@ void CLuaHtmlView::OnHostEvent(const QString& name, const QJsonValue& value)
 
 	QString element = value["element"].toString();
 	std::string text = value["value"].toString().toStdString();
+	RBX::DataModel::Lock lock(m_dataModel);
 	for (const std::shared_ptr<Binder>& binder : m_binders) {
 		if (binder->element() == element) {
 			try {

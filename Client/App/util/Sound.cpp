@@ -744,7 +744,7 @@ void SoundChannel::playSound(Instance* context)
 		}
 	}
 	catch (std::exception& e) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, e.what());
+		StandardOut::singleton()->print(MESSAGE_ERROR, e);
 	}
 }
 

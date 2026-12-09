@@ -83,7 +83,7 @@ G3D::SkyRef Sky::getG3DSky(Sky* sky)
 			StandardOut::singleton()->print(MESSAGE_WARNING, e);
 		}
 		catch (G3D::GImage::Error& e) {
-			StandardOut::singleton()->print(MESSAGE_WARNING, e.reason.c_str());
+			StandardOut::singleton()->print(MESSAGE_WARNING, "%s", e.reason.c_str());
 		}
 	}
 

@@ -303,7 +303,7 @@ struct CHtmlView::Engine
 		}
 
 		QString url = QString::fromUtf8(webkit_web_view_get_uri(view));
-		if (event == WEBKIT_LOAD_STARTED) {
+		if (event == WEBKIT_LOAD_STARTED || event == WEBKIT_LOAD_REDIRECTED) {
 			if (url.startsWith("data:")) {
 				return;
 			}
@@ -916,7 +916,10 @@ bool CHtmlView::create()
 void CHtmlView::Navigate(const QString& url, const QString& targetFrameName)
 {
 	if (targetFrameName == "_blank") {
-		QDesktopServices::openUrl(QUrl(url));
+		QUrl address(url);
+		if (address.scheme() == "http" || address.scheme() == "https") {
+			QDesktopServices::openUrl(address);
+		}
 		return;
 	}
 

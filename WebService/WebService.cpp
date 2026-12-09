@@ -423,6 +423,19 @@ static httplib::Server::Handler route(Handler handler)
 	};
 }
 
+static bool isLoopback(const std::string& host)
+{
+	return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]";
+}
+
+static std::string hostName(const std::string& header)
+{
+	if (header.starts_with("[")) {
+		return header.substr(0, header.find(']') + 1);
+	}
+	return header.substr(0, header.find(':'));
+}
+
 static httplib::Server* runningServer;
 
 static void stopServer(int)
@@ -471,6 +484,15 @@ int main(int argc, char* argv[])
 	using Body = const nlohmann::json&;
 
 	httplib::Server server;
+
+	server.set_pre_routing_handler([&host](Request request, httplib::Response& response) {
+		if (request.has_header("Origin") ||
+			(isLoopback(host) && !isLoopback(hostName(request.get_header_value("Host"))))) {
+			reply(response, {{"error", "forbidden"}}, 403);
+			return httplib::Server::HandlerResponse::Handled;
+		}
+		return httplib::Server::HandlerResponse::Unhandled;
+	});
 
 	server.Get("/version", route([&](Request, Body) -> nlohmann::json { return {{"version", service.getVersion()}}; }));
 

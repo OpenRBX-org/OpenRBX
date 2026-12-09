@@ -34,7 +34,7 @@
 #undef __unix
 #endif
 
-#include "../LibTIFF/tiffiop.h"
+#include <tiffiop.h>
 
 #include "FreeImage.h"
 #include "Utilities.h"
@@ -213,6 +213,13 @@ _TIFFmalloc(tsize_t s) {
 	return malloc(s);
 }
 
+void *
+_TIFFcalloc(tmsize_t nmemb, tmsize_t siz) {
+	if (nmemb == 0 || siz == 0)
+		return NULL;
+	return calloc((size_t) nmemb, (size_t) siz);
+}
+
 void
 _TIFFfree(tdata_t p) {
 	free(p);
@@ -229,12 +236,12 @@ _TIFFmemset(tdata_t p, int v, tsize_t c) {
 }
 
 void
-_TIFFmemcpy(tdata_t d, const tdata_t s, tsize_t c) {
+_TIFFmemcpy(void *d, const void *s, tmsize_t c) {
 	memcpy(d, s, (size_t) c);
 }
 
 int
-_TIFFmemcmp(const tdata_t p1, const tdata_t p2, tsize_t c) {
+_TIFFmemcmp(const void *p1, const void *p2, tmsize_t c) {
 	return (memcmp(p1, p2, (size_t) c));
 }
 
@@ -1121,7 +1128,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 			TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
 			TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &samplesperpixel);
 			TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bitspersample);
-			TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);   			
+			TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsperstrip);   			
 			TIFFGetField(tif, TIFFTAG_ICCPROFILE, &iccSize, &iccBuf);
 			TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar_config);
 
@@ -1144,6 +1151,12 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			TIFFLoadMethod loadMethod = FindLoadMethod(tif, image_type, flags);
 
+			if ((loadMethod != LoadAsRBGA) && (loadMethod != LoadAsTiled)) {
+				tsize_t src_line = TIFFScanlineSize(tif);
+				if ((src_line < 0) || ((src_line > 0) && (TIFFStripSize(tif) / src_line < (tsize_t)MIN(rowsperstrip, height))))
+					throw "Invalid TIFF strip size";
+			}
+
 			// ---------------------------------------------------------------------------------
 
 			if(loadMethod == LoadAsRBGA) {
@@ -1153,7 +1166,10 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				// convert it to a DIB. This is using the traditional
 				// TIFFReadRGBAImage() API that we trust.
 
-				uint32 *raster = (uint32*)_TIFFmalloc(width * height * sizeof(uint32));
+				if (width && (height > SIZE_MAX / sizeof(uint32) / width))
+					throw "No space for raster buffer";
+
+				uint32 *raster = (uint32*)_TIFFmalloc((tsize_t)width * height * sizeof(uint32));
 
 				if (raster == NULL)
 					throw "No space for raster buffer";
@@ -1189,6 +1205,11 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					_TIFFfree(raster);
 
 					throw "DIB allocation failed";
+				}
+
+				if (FreeImage_GetLine(dib) < (size_t)width * (samplesperpixel == 4 ? 4 : 3)) {
+					_TIFFfree(raster);
+					throw "Unsupported TIF format";
 				}
 				
 				// fill in the resolution (english or universal)
@@ -1259,6 +1280,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				// here, the pitch is 2x less than the original as we only keep the first layer				
 				int dst_pitch = FreeImage_GetPitch(dib);
 
+				if ((planar_config == PLANARCONFIG_CONTIG ? src_line / samplesperpixel : src_line) > (tsize_t)FreeImage_GetLine(dib))
+					throw "Invalid TIFF scanline size";
+
 				// transparency table for 8-bit + 8-bit alpha images
 
 				BYTE trns[256]; 
@@ -1276,6 +1300,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				if(planar_config == PLANARCONFIG_CONTIG) {
 
 					BYTE *buf = (BYTE*)malloc(TIFFStripSize(tif) * sizeof(BYTE));
+					if (buf == NULL) throw "No space for strip buffer";
 
 					for (uint32 y = 0; y < height; y += rowsperstrip) {
 						int32 nrow = (y + rowsperstrip > height ? height - y : rowsperstrip);
@@ -1307,6 +1332,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				else if(planar_config == PLANARCONFIG_SEPARATE) {
 					tsize_t stripsize = TIFFStripSize(tif) * sizeof(BYTE);
 					BYTE *buf = (BYTE*)malloc(2 * stripsize);
+					if (buf == NULL) throw "No space for strip buffer";
 					BYTE *grey = buf;
 					BYTE *alpha = buf + stripsize;
 
@@ -1379,6 +1405,17 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				tsize_t src_line = TIFFScanlineSize(tif);
 				int dst_pitch = FreeImage_GetPitch(dib);
 
+				tsize_t dst_line = src_line;
+				if (planar_config == PLANARCONFIG_SEPARATE) {
+					dst_line = src_line * spp;
+					if (!isCMYKA && ((flags & TIFF_CMYK) != TIFF_CMYK) && (samplesperpixel < 4))
+						throw "Invalid TIFF samples per pixel";
+				} else if (isCMYKA) {
+					dst_line = (src_line / samplesperpixel) * spp;
+				}
+				if (dst_line > (tsize_t)FreeImage_GetLine(dib))
+					throw "Invalid TIFF scanline size";
+
 				// In the tiff file the lines are save from up to down 
 				// In a DIB the lines must be saved from down to up
 
@@ -1388,6 +1425,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 				if(planar_config == PLANARCONFIG_CONTIG) {
 					BYTE *buf = (BYTE*)malloc(TIFFStripSize(tif) * sizeof(BYTE));
+					if (buf == NULL) throw "No space for strip buffer";
 
 					for (uint32 y = 0; y < height; y += rowsperstrip) {
 						int32 nrow = (y + rowsperstrip > height ? height - y : rowsperstrip);
@@ -1441,6 +1479,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					BYTE *channel;
 					tsize_t stripsize = TIFFStripSize(tif) * sizeof(BYTE);
 					BYTE *buf = (BYTE*)malloc(samplesperpixel * stripsize);
+					if (buf == NULL) throw "No space for strip buffer";
 
 					for (uint32 y = 0; y < height; y += rowsperstrip) {
 						int32 nrow = (y + rowsperstrip > height ? height - y : rowsperstrip);
@@ -1545,7 +1584,10 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 				if(planar_config == PLANARCONFIG_CONTIG) {
 					BOOL bThrowMessage = FALSE;
+					if (src_line > (tsize_t)FreeImage_GetLine(dib))
+						throw "Invalid TIFF scanline size";
 					BYTE *buf = (BYTE*)malloc(TIFFStripSize(tif) * sizeof(BYTE));
+					if (buf == NULL) throw "No space for strip buffer";
 
 					for (uint32 y = 0; y < height; y += rowsperstrip) {
 						int32 nrow = (y + rowsperstrip > height ? height - y : rowsperstrip);
@@ -1578,9 +1620,15 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 					BYTE *channel;
 					tsize_t stripsize = TIFFStripSize(tif) * sizeof(BYTE);
 					BYTE *buf = (BYTE*)malloc(samplesperpixel * stripsize);
+					if (buf == NULL) throw "No space for strip buffer";
 					
 					int bytespersample = bitspersample / 8;
 					int bytesperpixel = bytespersample * samplesperpixel;
+
+					if ((bytespersample == 0) || ((src_line / bytespersample) * bytesperpixel > (tsize_t)FreeImage_GetLine(dib))) {
+						free(buf);
+						throw "Invalid TIFF scanline size";
+					}
 
 					for (uint32 y = 0; y < height; y += rowsperstrip) {
 						int32 nrow = (y + rowsperstrip > height ? height - y : rowsperstrip);
@@ -1642,7 +1690,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				ReadPalette(tif, photometric, bitspersample, dib);
 
 				// get the tile geometry
-				if(!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth) || !TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileHeight)) {
+				if(!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tileWidth) || !TIFFGetField(tif, TIFFTAG_TILELENGTH, &tileHeight) || !tileWidth || !tileHeight) {
 					throw "Invalid tiled TIFF image";
 				}
 
@@ -1657,6 +1705,11 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				int dst_pitch = FreeImage_GetPitch(dib);
 				int tileRowSize = TIFFTileRowSize(tif);
 				int imageRowSize = TIFFScanlineSize(tif);
+
+				if ((imageRowSize < 0) || (tileRowSize < 0) || ((unsigned)imageRowSize > FreeImage_GetLine(dib))) {
+					free(tileBuffer);
+					throw "Invalid TIFF scanline size";
+				}
 
 
 				// In the tiff file the lines are save from up to down 

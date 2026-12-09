@@ -37,7 +37,7 @@
 
 // ----------------------------------------------------------
 
-#include "../LibPNG/png.h"
+#include <png.h>
 
 // ----------------------------------------------------------
 
@@ -316,7 +316,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			png_read_info(png_ptr, info_ptr);
 			png_get_IHDR(png_ptr, info_ptr, &width, &height, &bit_depth, &color_type, NULL, NULL, NULL);
-			pixel_depth = info_ptr->pixel_depth;
+			pixel_depth = png_get_bit_depth(png_ptr, info_ptr) * png_get_channels(png_ptr, info_ptr);
 
 			// get image data type (assume standard image type)
 
@@ -437,21 +437,23 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			switch (color_type) {
 				case PNG_COLOR_TYPE_RGB:
-					png_set_invert_alpha(png_ptr);
-
 					if(image_type == FIT_BITMAP) {
 						dib = FreeImage_Allocate(width, height, 24, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK);
+						if (!dib) throw "DIB allocation failed";
 					} else {
 						dib = FreeImage_AllocateT(image_type, width, height, pixel_depth);
+						if (!dib) throw "DIB allocation failed";
 					}
 					break;
 
 				case PNG_COLOR_TYPE_RGB_ALPHA :
 					dib = FreeImage_Allocate(width, height, 32, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK);
+					if (!dib) throw "DIB allocation failed";
 					break;
 
 				case PNG_COLOR_TYPE_PALETTE :
 					dib = FreeImage_Allocate(width, height, pixel_depth);
+					if (!dib) throw "DIB allocation failed";
 
 					png_get_PLTE(png_ptr,info_ptr, &png_palette,&palette_entries);
 
@@ -474,6 +476,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 				case PNG_COLOR_TYPE_GRAY:
 					dib = FreeImage_AllocateT(image_type, width, height, pixel_depth);
+					if (!dib) throw "DIB allocation failed";
 
 					if(pixel_depth <= 8) {
 						palette = FreeImage_GetPalette(dib);
@@ -525,7 +528,7 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 
 			if (png_get_valid(png_ptr, info_ptr, PNG_INFO_iCCP)) {
 				png_charp profile_name = NULL;
-				png_charp profile_data = NULL;
+				png_bytep profile_data = NULL;
 				png_uint_32 profile_length = 0;
 				int  compression_type;
 
@@ -536,6 +539,9 @@ Load(FreeImageIO *io, fi_handle handle, int page, int flags, void *data) {
 				FreeImage_CreateICCProfile(dib, profile_data, profile_length);
 			}
 
+
+			if (png_get_rowbytes(png_ptr, info_ptr) > FreeImage_GetLine(dib))
+				throw "PNG format not supported";
 
 			// set the individual row_pointers to point at the correct offsets
 
@@ -762,7 +768,7 @@ Save(FreeImageIO *io, FIBITMAP *dib, fi_handle handle, int page, int flags, void
 
 			FIICCPROFILE *iccProfile = FreeImage_GetICCProfile(dib);
 			if (iccProfile->size && iccProfile->data) {
-				png_set_iCCP(png_ptr, info_ptr, "Embedded Profile", 0, (png_charp)iccProfile->data, iccProfile->size);
+				png_set_iCCP(png_ptr, info_ptr, "Embedded Profile", 0, (png_const_bytep)iccProfile->data, iccProfile->size);
 			}
 
 			// write metadata

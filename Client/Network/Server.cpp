@@ -28,7 +28,7 @@ static Reflection::BoundFuncDesc<Server, int(), 0> f_GetClientCount(
 );
 
 Reflection::SignalDesc<Server, void(std::string, std::shared_ptr<Instance>)> Server::event_IncommingConnection(
-	"IncommingConnection", "peer", "replicator"
+	"IncommingConnection", "peer", "replicator", Reflection::FunctionDescriptor::NeedTrustedCaller
 );
 
 void Server::ClientProxy::onSentMarker(long id)
@@ -74,6 +74,7 @@ void Server::start(int port, int threadSleepTime)
 Server::ClientProxy::ClientProxy(Address systemAddress, Server* server)
 	: Replicator(systemAddress, server->peerInterface()), server(server)
 {
+	setName(sReplicator);
 }
 
 void Server::ClientProxy::sendTop()

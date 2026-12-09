@@ -220,11 +220,14 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 						BYTE second_byte = 0;
 						int scanline = 0;
 						int bits = 0;
+						const int line = FreeImage_GetLine(dib);
+						const int lines = FreeImage_GetHeight(dib);
 						int align = 0;
 						BOOL low_nibble = FALSE;
 
 						for (;;) {
-							io->read_proc(&status_byte, sizeof(BYTE), 1, handle);
+							if (io->read_proc(&status_byte, sizeof(BYTE), 1, handle) != 1)
+								return dib;
 
 							switch (status_byte) {
 								case RLE_COMMAND :
@@ -265,14 +268,16 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 
 											for (int i = 0; i < status_byte; i++) {
 												if (low_nibble) {
-													*(sline + bits) |= LOWNIBBLE(second_byte);
+													if ((scanline < lines) && (bits < line))
+														*(sline + bits) |= LOWNIBBLE(second_byte);
 
 													if (i != status_byte - 1)
 														io->read_proc(&second_byte, sizeof(BYTE), 1, handle);
 
 													bits++;
 												} else {
-													*(sline + bits) |= HINIBBLE(second_byte);
+													if ((scanline < lines) && (bits < line))
+														*(sline + bits) |= HINIBBLE(second_byte);
 												}
 												
 												low_nibble = !low_nibble;
@@ -299,11 +304,13 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 
 									for (unsigned i = 0; i < status_byte; i++) {
 										if (low_nibble) {
-											*(sline + bits) |= LOWNIBBLE(second_byte);
+											if ((scanline < lines) && (bits < line))
+												*(sline + bits) |= LOWNIBBLE(second_byte);
 
 											bits++;
 										} else {
-											*(sline + bits) |= HINIBBLE(second_byte);
+											if ((scanline < lines) && (bits < line))
+												*(sline + bits) |= HINIBBLE(second_byte);
 										}				
 										
 										low_nibble = !low_nibble;
@@ -321,9 +328,12 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 						BYTE second_byte = 0;
 						int scanline = 0;
 						int bits = 0;
+						const int line = FreeImage_GetLine(dib);
+						const int lines = FreeImage_GetHeight(dib);
 
 						for (;;) {
-							io->read_proc(&status_byte, sizeof(BYTE), 1, handle);
+							if (io->read_proc(&status_byte, sizeof(BYTE), 1, handle) != 1)
+								return dib;
 
 							switch (status_byte) {
 								case RLE_COMMAND :
@@ -362,9 +372,10 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 												return dib;
 											}
 
-											int count = MIN((int)status_byte, width - bits);
+											int count = MIN((int)status_byte, line - bits);
 
-											io->read_proc((void *)(FreeImage_GetScanLine(dib, scanline) + bits), sizeof(BYTE) * count, 1, handle);
+											if (count > 0)
+												io->read_proc((void *)(FreeImage_GetScanLine(dib, scanline) + bits), sizeof(BYTE) * count, 1, handle);
 											
 											// align run length to even number of bytes 
 
@@ -385,7 +396,7 @@ LoadWindowsBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bit
 										return dib;
 									}
 
-									int count = MIN((int)status_byte, width - bits);
+									int count = MIN((int)status_byte, line - bits);
 
 									BYTE *sline = FreeImage_GetScanLine(dib, scanline);
 
@@ -592,10 +603,13 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 						BYTE second_byte = 0;
 						int scanline = 0;
 						int bits = 0;
+						const int line = FreeImage_GetLine(dib);
+						const int lines = FreeImage_GetHeight(dib);
 						BOOL low_nibble = FALSE;
 
 						for (;;) {
-							io->read_proc(&status_byte, sizeof(BYTE), 1, handle);
+							if (io->read_proc(&status_byte, sizeof(BYTE), 1, handle) != 1)
+								return dib;
 
 							switch (status_byte) {
 								case RLE_COMMAND :
@@ -635,14 +649,16 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 
 											for (int i = 0; i < status_byte; i++) {
 												if (low_nibble) {
-													*(sline + bits) |= LOWNIBBLE(second_byte);
+													if ((scanline < lines) && (bits < line))
+														*(sline + bits) |= LOWNIBBLE(second_byte);
 
 													if (i != status_byte - 1)
 														io->read_proc(&second_byte, sizeof(BYTE), 1, handle);
 
 													bits++;
 												} else {
-													*(sline + bits) |= HINIBBLE(second_byte);
+													if ((scanline < lines) && (bits < line))
+														*(sline + bits) |= HINIBBLE(second_byte);
 												}
 												
 												low_nibble = !low_nibble;
@@ -664,11 +680,13 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 
 									for (unsigned i = 0; i < status_byte; i++) {
 										if (low_nibble) {
-											*(sline + bits) |= LOWNIBBLE(second_byte);
+											if ((scanline < lines) && (bits < line))
+												*(sline + bits) |= LOWNIBBLE(second_byte);
 
 											bits++;
 										} else {
-											*(sline + bits) |= HINIBBLE(second_byte);
+											if ((scanline < lines) && (bits < line))
+												*(sline + bits) |= HINIBBLE(second_byte);
 										}				
 										
 										low_nibble = !low_nibble;
@@ -688,9 +706,12 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 						BYTE second_byte = 0;
 						int scanline = 0;
 						int bits = 0;
+						const int line = FreeImage_GetLine(dib);
+						const int lines = FreeImage_GetHeight(dib);
 
 						for (;;) {
-							io->read_proc(&status_byte, sizeof(BYTE), 1, handle);
+							if (io->read_proc(&status_byte, sizeof(BYTE), 1, handle) != 1)
+								return dib;
 
 							switch (status_byte) {
 								case RLE_COMMAND :
@@ -723,7 +744,8 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 										}
 
 										default :
-											io->read_proc((void *)(FreeImage_GetScanLine(dib, scanline) + bits), sizeof(BYTE) * status_byte, 1, handle);
+											if ((scanline < lines) && (bits < line))
+												io->read_proc((void *)(FreeImage_GetScanLine(dib, scanline) + bits), sizeof(BYTE) * MIN((int)status_byte, line - bits), 1, handle);
 											
 											// align run length to even number of bytes 
 
@@ -743,7 +765,8 @@ LoadOS22XBMP(FreeImageIO *io, fi_handle handle, int flags, unsigned bitmap_bits_
 									io->read_proc(&second_byte, sizeof(BYTE), 1, handle);
 
 									for (unsigned i = 0; i < status_byte; i++) {
-										*(sline + bits) = second_byte;
+										if ((scanline < lines) && (bits < line))
+											*(sline + bits) = second_byte;
 
 										bits++;
 									}

@@ -20,6 +20,7 @@
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Vector3.h>
 #include <G3D/format.h>
+#include <cctype>
 #include <lua.h>
 #include <stdexcept>
 
@@ -195,7 +196,7 @@ static void assignLuaValue(RBX::Reflection::Property p, lua_State* L, int index)
 	}
 
 	if (p.getDescriptor().type == RBX::Reflection::Type::singleton<std::string>()) {
-		p.setValue<std::string>(lua_tostring(L, index));
+		p.setValue<std::string>(luaL_checkstring(L, index));
 		return;
 	}
 
@@ -239,14 +240,14 @@ static void assignLuaValue(RBX::Reflection::Property p, lua_State* L, int index)
 	const RBX::Reflection::TypedPropertyDescriptor<RBX::Soundscape::SoundId>* soundDescriptor =
 		dynamic_cast<const RBX::Reflection::TypedPropertyDescriptor<RBX::Soundscape::SoundId>*>(&p.getDescriptor());
 	if (soundDescriptor) {
-		p.setValue<RBX::Soundscape::SoundId>(RBX::ContentId(lua_tostring(L, index)));
+		p.setValue<RBX::Soundscape::SoundId>(RBX::ContentId(luaL_checkstring(L, index)));
 		return;
 	}
 
 	const RBX::Reflection::TypedPropertyDescriptor<RBX::TextureId>* textureDescriptor =
 		dynamic_cast<const RBX::Reflection::TypedPropertyDescriptor<RBX::TextureId>*>(&p.getDescriptor());
 	if (textureDescriptor) {
-		p.setValue<RBX::TextureId>(RBX::ContentId(lua_tostring(L, index)));
+		p.setValue<RBX::TextureId>(RBX::ContentId(luaL_checkstring(L, index)));
 		return;
 	}
 
@@ -326,7 +327,7 @@ void Bridge<std::shared_ptr<Reflection::DescribedBase>, 0>::on_newindex(
 
 int ObjectBridge::newInstance(lua_State* thread)
 {
-	const Name& className = Name::lookup(lua_tostring(thread, 1));
+	const Name& className = Name::lookup(luaL_checkstring(thread, 1));
 
 	std::shared_ptr<Instance> instance = Instance::create(className);
 	if (lua_gettop(thread) >= 2) {
@@ -402,16 +403,16 @@ int Bridge<std::shared_ptr<Reflection::DescribedBase>, 0>::on_index(
 			const Reflection::FunctionDescriptor* descriptor = (*iter).getDescriptor();
 
 			lua_pushlightuserdata(L, (void*) descriptor);
-			lua_rawget(L, LUA_ENVIRONINDEX);
+			lua_rawget(L, LUA_REGISTRYINDEX);
 			if (lua_isnil(L, -1)) {
 				lua_pop(L, 1);
 
 				lua_pushlightuserdata(L, (void*) descriptor);
-				lua_pushcclosure(L, ObjectBridge::callMemberFunction, 1);
+				lua_pushcclosure(L, ObjectBridge::callMemberFunction, descriptor->name.name.c_str(), 1);
 
 				lua_pushlightuserdata(L, (void*) descriptor);
 				lua_pushvalue(L, -2);
-				lua_settable(L, LUA_ENVIRONINDEX);
+				lua_rawset(L, LUA_REGISTRYINDEX);
 			}
 
 			return 1;
@@ -423,6 +424,9 @@ int Bridge<std::shared_ptr<Reflection::DescribedBase>, 0>::on_index(
 			object->findSignal(memberName);
 		if (iter != object->signals_end()) {
 			Reflection::Signal s = *iter;
+			if (s.getDescriptor()->security == Reflection::FunctionDescriptor::NeedTrustedCaller) {
+				Security::Context::current().requirePermission(Security::Administrator, s.getName().c_str());
+			}
 			SharedPtrBridge<Reflection::SignalInstance>::push(L, s.getSignalInstance());
 			return 1;
 		}
@@ -439,13 +443,20 @@ int Bridge<std::shared_ptr<Reflection::DescribedBase>, 0>::on_index(
 
 	if (&Name::getNullName() == &memberName) {
 		std::string name2 = name;
-		name2[0] = toupper(name[0]);
+		name2[0] = std::toupper(static_cast<unsigned char>(name[0]));
 		if (name2[0] != name[0] && !Name::lookup(name2).empty()) {
 			return on_index(object, name2.c_str(), L);
 		}
 	}
 
-	throw std::runtime_error(G3D::format("%s is not a valid member of %s", name, instance->getClassName().c_str()));
+	throw std::runtime_error(
+		G3D::format(
+			"%s is not a valid member of %s",
+			name,
+			instance ? instance->getClassName().c_str()
+					 : Reflection::ClassDescriptor::rootDescriptor().name.name.c_str()
+		)
+	);
 }
 
 } // namespace RBX::Lua

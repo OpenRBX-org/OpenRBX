@@ -171,7 +171,7 @@ CalculateUsedPaletteEntries(int bit_count) {
 
 inline unsigned char *
 CalculateScanLine(unsigned char *bits, unsigned pitch, int scanline) {
-	return (bits + (pitch * scanline));
+	return (bits + ((size_t)pitch * scanline));
 }
 
 inline void

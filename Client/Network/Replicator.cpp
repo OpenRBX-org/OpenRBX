@@ -75,7 +75,7 @@ const char sReplicator[] = "NetworkReplicator";
 const char sMarker[] = "NetworkMarker";
 
 Reflection::SignalDesc<Replicator, void(std::string, bool)> Replicator::event_Disconnection(
-	"Disconnection", "peer", "lostConnection"
+	"Disconnection", "peer", "lostConnection", Reflection::FunctionDescriptor::NeedTrustedCaller
 );
 } // namespace RBX::Network
 
@@ -1030,7 +1030,7 @@ PluginReceiveResult Replicator::OnReceive_ID_TIMESTAMP(Packet* packet)
 				continue;
 			}
 
-			part = shared_from_polymorphic_downcast<PartInstance>(instance);
+			part = shared_from_dynamic_cast<PartInstance>(instance);
 		}
 		else {
 			if (NetworkSettings::singleton().printPhysicsErrors) {
@@ -1535,7 +1535,7 @@ void Replicator::readInstanceNew(BitStream& inBitstream)
 		instance = Instance::create(*className);
 		if (!instance) {
 			std::string message = G3D::format("Replication: Can't create object of type %s", className->c_str());
-			StandardOut::singleton()->print(MESSAGE_ERROR, message.c_str());
+			StandardOut::singleton()->print(MESSAGE_ERROR, "%s", message.c_str());
 			throw std::runtime_error(message);
 		}
 
@@ -1584,6 +1584,10 @@ void Replicator::readMarker(BitStream& inBitstream)
 		);
 	}
 
+	if (incomingMarkers.empty()) {
+		throw std::runtime_error("Replication: Unexpected marker");
+	}
+
 	incomingMarkers.front()->fireReturned();
 	incomingMarkers.pop();
 }
@@ -1620,7 +1624,7 @@ void Replicator::readChangedProperty(BitStream& inBitstream)
 				name->c_str(),
 				remotePlayerId.toString().c_str()
 			);
-			StandardOut::singleton()->print(MESSAGE_ERROR, message.c_str());
+			StandardOut::singleton()->print(MESSAGE_ERROR, "%s", message.c_str());
 			throw std::runtime_error(message.c_str());
 		}
 
