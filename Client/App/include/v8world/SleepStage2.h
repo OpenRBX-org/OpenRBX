@@ -1,7 +1,6 @@
 #ifndef V8WORLD_SLEEPSTAGE2_H
 #define V8WORLD_SLEEPSTAGE2_H
 
-#include "util/IndexArray.h"
 #include "util/Profiling.h"
 #include "v8world/Assembly2.h"
 #include "v8world/Contact.h"
@@ -24,7 +23,29 @@ public:
 	using JointSet = std::set<Joint*>;
 	using AssemblySetIt = AssemblySet::iterator;
 	using CAssemblySetIt = AssemblySet::const_iterator;
-	using ContactList = IndexArray<Contact, &Contact::steppingIndexFunc>;
+
+	class ContactList
+	{
+	public:
+		struct Entry
+		{
+			Contact* contact;
+			Primitive* p0;
+			Primitive* p1;
+			bool quiet;
+		};
+
+		void fastAppend(Contact* contact);
+		void fastRemove(Contact* contact);
+		void clearQuiet();
+
+		Entry& operator[](int index) { return entries[index]; }
+
+		int size() const { return (int) entries.size(); }
+
+	private:
+		std::vector<Entry> entries;
+	};
 
 	SleepStage(IStage* upstream, World* world);
 
@@ -89,6 +110,10 @@ private:
 	void wakeAssemblyAndNeighbors(Assembly* assembly);
 	void wakeAssemblyAndNeighbors(Assembly* assembly, int depth);
 	void wakeEdge(Edge* edge);
+	void updateWakeable(Edge* edge);
+
+	template <class Visitor>
+	bool visitAffectingEdges(Assembly* assembly, Visitor visit);
 
 	Sim::EdgeState computeContactState(bool moving, bool touching, bool canCollide, bool wasTouching);
 
@@ -97,7 +122,7 @@ private:
 	void recursiveWakeEvent(Assembly* assembly);
 	void touchEvent(Contact* contact);
 
-	void stepContacts(ContactList& contacts);
+	void stepContacts(ContactList& contacts, Sim::EdgeState listState);
 	void stepJoints();
 	void stepAssembliesAwake();
 	void stepAssembliesSleepingChecking();
@@ -111,6 +136,8 @@ private:
 	int numContactsInKernel;
 	bool throttling;
 	int uiStepId;
+	int featureQueries;
+	std::vector<Edge*> wakeEdges;
 	AssemblySet recursiveWakePending;
 	AssemblySet wakePending;
 	ContactList steppingContacts;

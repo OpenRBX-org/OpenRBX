@@ -5,6 +5,7 @@
 #include "v8world/Joint.h"
 
 #include <set>
+#include <vector>
 
 namespace RBX {
 
@@ -31,12 +32,12 @@ class TreeStage : public IWorldStage
 private:
 	int maxTreeDepth;
 	bool dirty;
+	bool edgesSorted;
 	std::set<Assembly*> assemblies;
-	std::set<Edge*> edges;
+	std::vector<Edge*> edges;
 
 	void insertEdge(Edge* e);
 	void eraseEdge(Edge* e);
-	void eraseEdge(std::set<Edge*>::iterator&);
 	void insertJoint(Joint* j);
 	void removeJoint(Joint*);
 

@@ -20,7 +20,16 @@ using G3D::Vector3;
 class Connector : public KernelIndex
 {
 public:
-	Connector() {}
+	enum KernelType
+	{
+		OTHER_CONNECTOR,
+		CONTACT_CONNECTOR,
+		ROTATE_CONNECTOR,
+		POINT_TO_POINT_CONNECTOR,
+		NORMAL_BREAK_CONNECTOR,
+	};
+
+	Connector(KernelType kernelType = OTHER_CONNECTOR) : kernelType(kernelType) {}
 
 	virtual ~Connector() = default;
 
@@ -29,11 +38,15 @@ public:
 	virtual bool getBroken();
 	virtual float potentialEnergy();
 
+	KernelType getKernelType() const { return kernelType; }
+
 private:
 	friend class Kernel;
 	friend class KernelData;
 
 	int& getKernelIndex() { return kernelIndex; }
+
+	KernelType kernelType;
 };
 
 class RotateConnector : public Connector
@@ -44,6 +57,11 @@ public:
 	KernelInput& getKernelInput() { return kernelInput; }
 
 	void computeForce(float dt, bool throttling) override;
+
+	void computeAppliedTorque();
+	void torqueToRoot(Body* root);
+
+	Body* getBody(int index) { return (index == 0 ? ref0 : ref1)->getBody(); }
 
 private:
 	void computeParams(Vector3& normal, float& rotation, float& rotVel);
@@ -56,17 +74,27 @@ private:
 	float lastRotation;
 	int windings;
 	KernelInput kernelInput;
+	Vector3 appliedTorque;
 };
 
 class PointToPointBreakConnector : public Connector
 {
 public:
-	PointToPointBreakConnector(Point* point0, Point* point1, float k, float breakForce)
-		: point0(point0), point1(point1), k(k), breakForce(breakForce), broken(false)
+	PointToPointBreakConnector(
+		Point* point0, Point* point1, float k, float breakForce, KernelType kernelType = POINT_TO_POINT_CONNECTOR
+	)
+		: Connector(kernelType), point0(point0), point1(point1), k(k), breakForce(breakForce), broken(false),
+		  applied(false)
 	{
 	}
 
 	void computeForce(float dt, bool throttling) override;
+
+	bool computeAppliedForce();
+	void forceToPoint(Point* point);
+
+	Point* getPoint(int index) { return index == 0 ? point0 : point1; }
+
 	bool getBroken() override;
 	float potentialEnergy() override;
 
@@ -84,17 +112,22 @@ protected:
 	float k;
 	float breakForce;
 	bool broken;
+	bool applied;
+	Vector3 appliedForce;
 };
 
 class NormalBreakConnector : public PointToPointBreakConnector
 {
 public:
 	NormalBreakConnector(Point* point0, Point* point1, float k, float breakForce, NormalId normalIdBody0)
-		: PointToPointBreakConnector(point0, point1, k, breakForce), normalIdBody0(normalIdBody0)
+		: PointToPointBreakConnector(point0, point1, k, breakForce, NORMAL_BREAK_CONNECTOR),
+		  normalIdBody0(normalIdBody0)
 	{
 	}
 
 	void computeForce(float dt, bool throttling) override;
+
+	bool computeAppliedForce();
 
 private:
 	NormalId normalIdBody0;
@@ -103,7 +136,7 @@ private:
 class ContactConnector : public Connector
 {
 public:
-	ContactConnector(float _k, float _kNeg, float _kFriction)
+	ContactConnector(float _k, float _kNeg, float _kFriction) : Connector(CONTACT_CONNECTOR), applied(false)
 	{
 		k = _k;
 		kNeg = _kNeg;
@@ -169,6 +202,11 @@ public:
 	void computeForce(float dt, bool throttling) override;
 	bool canThrottle() const override;
 
+	bool computeAppliedForce(float dt);
+	void forceToRoot(Body* root);
+
+	Body* getBody(int index) { return geoPair.getBody(index); }
+
 protected:
 	GeoPair geoPair;
 	float k;
@@ -178,6 +216,9 @@ protected:
 	float threshold;
 	float forceMagLast;
 	Vector3 frictionOffset;
+	bool applied;
+	Vector3 appliedForce;
+	Vector3 appliedPosition;
 };
 
 } // namespace RBX

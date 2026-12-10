@@ -2,10 +2,13 @@
 #define V8WORLD_ASSEMBLY2_H
 
 #include "util/ComputeProp.h"
+#include "util/IndexArray.h"
 #include "util/RunningAverage.h"
 #include "v8world/IPipelined.h"
+#include "v8world/Primitive.h"
 
 #include <G3D/Vector3.h>
+#include <atomic>
 #include <vector>
 
 namespace RBX {
@@ -51,6 +54,7 @@ private:
 	Sim::AssemblyState state;
 	int sleepCount;
 	RunningAverageState runningAverageState;
+	int stepIndex;
 };
 
 class Assembly : public IPipelined
@@ -63,7 +67,12 @@ private:
 	Primitive* rootPrimitive;
 	Assembly* parent;
 	std::vector<Assembly*> children;
+	IndexArray<Primitive, &Primitive::clumpIndexFunc> primitives;
+	std::vector<Primitive*> assemblyPrimitives;
+	unsigned long long assemblyPrimitivesVersion;
 	Mechanism* mechanism;
+
+	static std::atomic<unsigned long long> treeVersion;
 
 	void removeChild(Assembly*);
 	void addChild(Assembly* child);
@@ -89,6 +98,13 @@ public:
 	~Assembly() override;
 
 	void setParent(Assembly* value);
+
+	void insertPrimitive(Primitive* primitive) { primitives.fastAppend(primitive); }
+	void removePrimitive(Primitive* primitive) { primitives.fastRemove(primitive); }
+
+	static void onTreeChanged() { treeVersion.fetch_add(1, std::memory_order_relaxed); }
+
+	const std::vector<Primitive*>& getAssemblyPrimitives();
 
 	static void addRigidChild(Primitive* parent, RigidJoint* joint, Primitive* child);
 	static void addMotorChild(Primitive* parent, MotorJoint* joint, Primitive* child);

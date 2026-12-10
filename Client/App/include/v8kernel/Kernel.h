@@ -29,6 +29,12 @@ private:
 	int maxPoints;
 	int maxConnectors;
 
+	bool buildSchedule(const G3D::Array<Connector*>& stepConnectors);
+	void stepParallel(const G3D::Array<Connector*>& stepConnectors, float dt, int kernelSteps, bool throttling);
+	void stepTargetPoints(int target);
+	void applyTargetForces(int target);
+	void stepTargetBody(int target, float dt, bool throttling, bool last);
+
 public:
 	Kernel(IStage* upstream);
 

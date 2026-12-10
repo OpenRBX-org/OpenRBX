@@ -16,6 +16,7 @@
 #include "v8world/RigidJoint.h"
 #include "v8world/World.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 
@@ -58,23 +59,30 @@ void EdgeList::insertEdge(Primitive* primitive, Edge* edge, EdgeList& list)
 	Edge* first = list.first;
 
 	edge->setNext(primitive, first);
+	edge->setPrev(primitive, nullptr);
+
+	if (first != nullptr) {
+		first->setPrev(primitive, edge);
+	}
+
 	list.first = edge;
 	list.num++;
 }
 
 void EdgeList::removeEdge(Primitive* p, Edge* e, EdgeList& list)
 {
-	Edge* previous = list.first;
+	Edge* previous = e->getPrev(p);
+	Edge* next = e->getNext(p);
 
-	if (previous == e) {
-		list.first = e->getNext(p);
+	if (previous == nullptr) {
+		list.first = next;
 	}
 	else {
-		while (previous->getNext(p) != e) {
-			previous = previous->getNext(p);
-		}
+		previous->setNext(p, next);
+	}
 
-		previous->setNext(p, e->getNext(p));
+	if (next != nullptr) {
+		next->setPrev(p, previous);
 	}
 
 	list.num--;
@@ -82,10 +90,19 @@ void EdgeList::removeEdge(Primitive* p, Edge* e, EdgeList& list)
 
 void Primitive::insertEdge(Edge* e)
 {
+	static const long long jointListOrder = 1LL << 62;
+	static std::atomic<long long> numInserted(0);
+
 	Primitive* prim0 = e->getPrimitive(0);
 	Primitive* prim1 = e->getPrimitive(1);
 
+	long long listOrder = numInserted.fetch_add(1, std::memory_order_relaxed);
+
 	if (e->getEdgeType() == Edge::JOINT) {
+		e->setListOrder(jointListOrder + listOrder);
+
+		Assembly::onTreeChanged();
+
 		EdgeList::insertEdge(prim0, e, e->getPrimitive(0)->joints);
 
 		if (prim1 != nullptr) {
@@ -93,8 +110,12 @@ void Primitive::insertEdge(Edge* e)
 		}
 	}
 	else {
+		e->setListOrder(listOrder);
+
 		EdgeList::insertEdge(prim0, e, e->getPrimitive(0)->contacts);
 		EdgeList::insertEdge(prim1, e, e->getPrimitive(1)->contacts);
+
+		prim0->world->contactPairs.insert(prim0, prim1, static_cast<Contact*>(e));
 	}
 }
 
@@ -104,6 +125,8 @@ void Primitive::removeEdge(Edge* e)
 	Primitive* prim1 = e->getPrimitive(1);
 
 	if (e->getEdgeType() == Edge::JOINT) {
+		Assembly::onTreeChanged();
+
 		EdgeList::removeEdge(prim0, e, e->getPrimitive(0)->joints);
 
 		if (prim1 != nullptr) {
@@ -113,6 +136,8 @@ void Primitive::removeEdge(Edge* e)
 	else {
 		EdgeList::removeEdge(prim0, e, e->getPrimitive(0)->contacts);
 		EdgeList::removeEdge(prim1, e, e->getPrimitive(1)->contacts);
+
+		prim0->world->contactPairs.erase(prim0, prim1);
 	}
 }
 
@@ -166,7 +191,17 @@ void Primitive::onNewTouch(Primitive* p0, Primitive* p1)
 void Primitive::setClump(Clump* set)
 {
 	if (set != clump) {
+		if (clump != nullptr) {
+			clump->removePrimitive(this);
+		}
+
 		clump = set;
+
+		if (set != nullptr) {
+			set->insertPrimitive(this);
+		}
+
+		Assembly::onTreeChanged();
 	}
 }
 
@@ -302,6 +337,11 @@ const Extents& Primitive::getFastFuzzyExtents() const
 	return fuzzyExtents;
 }
 
+bool Primitive::hasCurrentFastFuzzyExtents() const
+{
+	return body->hasCurrentPV() && fuzzyExtentsStateId == body->getStateIndex();
+}
+
 Joint* Primitive::getFirstJoint() const
 {
 	return static_cast<Joint*>(joints.first);
@@ -361,17 +401,12 @@ Joint* Primitive::getJoint(Primitive* p0, Primitive* p1)
 
 Contact* Primitive::getContact(Primitive* p0, Primitive* p1)
 {
-	Primitive* shortest = p0->contacts.num < p1->contacts.num ? p0 : p1;
+	return p0->world->contactPairs.find(p0, p1);
+}
 
-	for (Contact* contact = shortest->getFirstContact(); contact != nullptr;
-		 contact = shortest->getNextContact(contact)) {
-		if ((p0 == contact->getPrimitive(0) && p1 == contact->getPrimitive(1)) ||
-			(p0 == contact->getPrimitive(1) && p1 == contact->getPrimitive(0))) {
-			return contact;
-		}
-	}
-
-	return nullptr;
+void Primitive::prefetchContact(Primitive* p0, Primitive* p1)
+{
+	p0->world->contactPairs.prefetch(p0, p1);
 }
 
 Geometry* Primitive::newGeometry(Geometry::GeometryType geometryType)
@@ -485,11 +520,11 @@ CoordinateFrame Primitive::getGridCorner() const
 }
 
 Primitive::Primitive(Geometry::GeometryType geometryType)
-	: guidSetExternally(false), sizeMultiplier(1), worldIndex(-1), world(nullptr), clump(nullptr), clumpDepth(-1),
-	  traverseId(-1), spatialNodes(nullptr), oldSpatialMin(), oldSpatialMax(), fuzzyExtents(), fuzzyExtentsStateId(-2),
-	  geometry(newGeometry(geometryType)), body(new Body()), myOwner(nullptr), anchorObject(nullptr), dragging(false),
-	  anchored(false), canCollide(true), canSleep(true), friction(0), elasticity(0.75f),
-	  controller(NullController::getStaticNullController()), JointK(this, &Primitive::computeJointK)
+	: guidSetExternally(false), sizeMultiplier(1), worldIndex(-1), world(nullptr), clump(nullptr), clumpIndex(-1),
+	  clumpDepth(-1), traverseId(-1), spatialNodes(nullptr), oldSpatialMin(), oldSpatialMax(), fuzzyExtents(),
+	  fuzzyExtentsStateId(-2), geometry(newGeometry(geometryType)), body(new Body()), myOwner(nullptr),
+	  anchorObject(nullptr), dragging(false), anchored(false), canCollide(true), canSleep(true), friction(0),
+	  elasticity(0.75f), controller(NullController::getStaticNullController()), JointK(this, &Primitive::computeJointK)
 {
 	for (int i = 0; i < 6; i++) {
 		surfaceType[i] = NO_SURFACE;

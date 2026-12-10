@@ -1,7 +1,11 @@
 #include "v8world/SpatialHash.h"
 
+#include "util/Prefetch.h"
+#include "util/WorkerPool.h"
 #include "util/standardout.h"
+#include "v8kernel/Body.h"
 #include "v8world/Assembly2.h"
+#include "v8world/Contact.h"
 #include "v8world/Primitive.h"
 #include "v8world/World.h"
 
@@ -99,12 +103,15 @@ bool SpatialHash::getNextGrid(Vector3int32& grid, const G3D::Ray& unitRay, float
 
 void SpatialHash::removeNodeFromHash(SpatialNode* remove)
 {
-	SpatialNode** link = &nodes[remove->hashId];
+	Bucket& bucket = buckets[remove->hashId];
 
-	while (*link != remove) {
-		link = &(*link)->nextHashLink;
+	Bucket::iterator it = bucket.begin();
+
+	while (it->node != remove) {
+		++it;
 	}
-	*link = remove->nextHashLink;
+
+	bucket.erase(it);
 }
 
 int SpatialHash::getHash(const Vector3int32& grid)
@@ -114,28 +121,40 @@ int SpatialHash::getHash(const Vector3int32& grid)
 
 SpatialNode* SpatialHash::findNode(Primitive* p, const Vector3int32& grid)
 {
-	int hash = getHash(grid);
+	const Bucket& bucket = buckets[getHash(grid)];
 
-	SpatialNode* node = nodes[hash];
+	Bucket::const_iterator it = bucket.begin();
 
-	while (node->primitive != p || node->gridId != grid) {
-		node = node->nextHashLink;
+	while (it->primitive != p || it->gridId != grid) {
+		++it;
 	}
 
-	return node;
+	return it->node;
 }
 
-bool SpatialHash::shareCommonGrid(Primitive* me, Primitive* other)
+bool SpatialHash::shareCommonGrid(const SpatialNode* nodes, const Primitive* other)
 {
-	for (SpatialNode* node = me->spatialNodes; node != nullptr; node = node->nextPrimitiveLink) {
-		for (SpatialNode* hashNode = nodes[node->hashId]; hashNode != nullptr; hashNode = hashNode->nextHashLink) {
-			if (hashNode->primitive == other && hashNode->gridId == node->gridId) {
-				return true;
-			}
+	const Vector3int32& min = other->oldSpatialMin;
+	const Vector3int32& max = other->oldSpatialMax;
+
+	for (const SpatialNode* node = nodes; node != nullptr; node = node->nextPrimitiveLink) {
+		const Vector3int32& grid = node->gridId;
+
+		if (grid.x >= min.x && grid.x <= max.x && grid.y >= min.y && grid.y <= max.y && grid.z >= min.z &&
+			grid.z <= max.z) {
+			return true;
 		}
 	}
 
 	return false;
+}
+
+void SpatialHash::prefetchExtents(const Bucket& bucket)
+{
+	for (const BucketEntry& entry : bucket) {
+		prefetch(&entry.primitive->oldSpatialMin);
+		prefetch(&entry.primitive->oldSpatialMax.z);
+	}
 }
 
 void SpatialHash::returnNode(SpatialNode* node)
@@ -153,21 +172,20 @@ void SpatialHash::destroyNode(SpatialNode* destroy)
 
 	Vector3int32 destroyGrid = destroy->gridId;
 
-	SpatialNode* node = nodes[destroy->hashId];
+	const Bucket& bucket = buckets[destroy->hashId];
 
-	while (node != nullptr) {
-		if (node->gridId == destroyGrid) {
+	prefetchExtents(bucket);
+
+	for (size_t i = bucket.size(); i-- > 0;) {
+		const BucketEntry& entry = bucket[i];
+
+		if (entry.gridId == destroyGrid) {
 			Primitive* me = destroy->primitive;
-			Primitive* other = node->primitive;
 
-			if (Primitive::getContact(me, other) != nullptr) {
-				if (!shareCommonGrid(me, other)) {
-					contactManager->onReleasePair(me, other);
-				}
+			if (!shareCommonGrid(me->spatialNodes, entry.primitive)) {
+				addPairEvent(me, entry.primitive, true);
 			}
 		}
-
-		node = node->nextHashLink;
 	}
 
 	returnNode(destroy);
@@ -211,31 +229,27 @@ void SpatialHash::addNode(Primitive* p, const Vector3int32& grid)
 	int hash = getHash(grid);
 
 	SpatialNode* node = newNode();
+	SpatialNode* previous = p->spatialNodes;
 
 	insertNodeToPrimitive(node, p, grid, hash);
 
-	SpatialNode* other = nodes[hash];
+	Bucket& bucket = buckets[hash];
 
-	node->nextHashLink = other;
-	nodes[hash] = node;
+	prefetchExtents(bucket);
 
-	int numNodes = 1;
+	for (size_t i = bucket.size(); i-- > 0;) {
+		const BucketEntry& entry = bucket[i];
 
-	while (other != nullptr) {
-		Primitive* otherPrimitive = other->primitive;
-
-		numNodes++;
-
-		if (otherPrimitive != p && other->gridId == grid) {
-			if (Primitive::getContact(p, otherPrimitive) == nullptr) {
-				contactManager->onNewPair(p, otherPrimitive);
+		if (entry.primitive != p && entry.gridId == grid) {
+			if (!shareCommonGrid(previous, entry.primitive)) {
+				addPairEvent(p, entry.primitive, false);
 			}
 		}
-
-		other = other->nextHashLink;
 	}
 
-	maxBucket = std::max(maxBucket, numNodes);
+	bucket.push_back({p, node, grid});
+
+	maxBucket = std::max(maxBucket, (int) bucket.size());
 }
 
 void SpatialHash::onPrimitiveAdded(Primitive* p)
@@ -257,6 +271,8 @@ void SpatialHash::onPrimitiveAdded(Primitive* p)
 			}
 		}
 	}
+
+	flushPairEvents();
 }
 
 void SpatialHash::changeMinMax(Primitive* p, const Extents& change, const Extents& oldBox, const Extents& newBox)
@@ -311,6 +327,8 @@ void SpatialHash::primitiveExtentsChanged(Primitive* p)
 
 		p->oldSpatialMin = newMin;
 		p->oldSpatialMax = newMax;
+
+		flushPairEvents();
 	}
 }
 
@@ -319,6 +337,54 @@ void SpatialHash::onPrimitiveRemoved(Primitive* p)
 	while (p->spatialNodes != nullptr) {
 		destroyNode(p->spatialNodes);
 	}
+
+	flushPairEvents();
+}
+
+void SpatialHash::addPairEvent(Primitive* p0, Primitive* p1, bool release)
+{
+	pairEvents.push_back({p0, p1, release});
+
+	Primitive::prefetchContact(p0, p1);
+
+	prefetch(&p1->contacts);
+	prefetch(&p1->world);
+	prefetch(&p1->geometry);
+}
+
+void SpatialHash::flushPairEvents()
+{
+	for (const PairEvent& event : pairEvents) {
+		if (event.release) {
+			prefetch(Primitive::getContact(event.p0, event.p1), sizeof(BlockBlockContact));
+		}
+		else {
+			prefetch(event.p1->contacts.first, sizeof(Edge));
+			prefetch(event.p1->geometry);
+		}
+	}
+
+	for (const PairEvent& event : pairEvents) {
+		if (event.release) {
+			if (const Contact* contact = Primitive::getContact(event.p0, event.p1)) {
+				for (const Primitive* p : {event.p0, event.p1}) {
+					prefetch(contact->getPrev(p));
+					prefetch(contact->getNext(p));
+				}
+			}
+		}
+	}
+
+	for (const PairEvent& event : pairEvents) {
+		if (event.release) {
+			contactManager->onReleasePair(event.p0, event.p1);
+		}
+		else {
+			contactManager->onNewPair(event.p0, event.p1);
+		}
+	}
+
+	pairEvents.clear();
 }
 
 void SpatialHash::onPrimitiveExtentsChanged(Primitive* p)
@@ -329,6 +395,51 @@ void SpatialHash::onPrimitiveExtentsChanged(Primitive* p)
 void SpatialHash::onAllPrimitivesMoved()
 {
 	const G3D::Array<Primitive*>& primitives = world->getPrimitives();
+
+	WorkerPool& pool = WorkerPool::singleton();
+
+	int numPrimitives = primitives.size();
+
+	if (pool.getNumThreads() > 1 && numPrimitives >= 256) {
+		static std::vector<char> moved;
+
+		moved.resize(numPrimitives);
+
+		auto checkMoved = [&primitives](int begin, int end) {
+			for (int i = begin; i < end; i++) {
+				Primitive* p = primitives[i];
+
+				if (p->getAssembly()->getSleepStatus() != Sim::AWAKE) {
+					moved[i] = false;
+				}
+				else if (!p->getBody()->hasCurrentPV()) {
+					moved[i] = true;
+				}
+				else {
+					Vector3int32 newMin;
+					Vector3int32 newMax;
+
+					computeMinMax(p->getFastFuzzyExtents(), newMin, newMax);
+
+					moved[i] = newMin != p->oldSpatialMin || newMax != p->oldSpatialMax;
+				}
+			}
+		};
+
+		pool.parallelFor(numPrimitives, std::max(64, numPrimitives / (pool.getNumThreads() * 8)), checkMoved);
+
+		for (int i = 0; i < numPrimitives; i++) {
+			if (moved[i]) {
+				Primitive* p = primitives[i];
+
+				if (p->getAssembly()->getSleepStatus() == Sim::AWAKE) {
+					primitiveExtentsChanged(p);
+				}
+			}
+		}
+
+		return;
+	}
 
 	for (int i = 0; i < primitives.size(); i++) {
 		Primitive* p = primitives[i];
@@ -343,16 +454,12 @@ void SpatialHash::onAllPrimitivesMoved()
 
 void SpatialHash::getPrimitivesInGrid(const Vector3int32& grid, G3D::Array<Primitive*>& found)
 {
-	int hash = getHash(grid);
+	const Bucket& bucket = buckets[getHash(grid)];
 
-	SpatialNode* node = nodes[hash];
-
-	while (node != nullptr) {
-		if (node->gridId == grid) {
-			found.append(node->primitive);
+	for (size_t i = bucket.size(); i-- > 0;) {
+		if (bucket[i].gridId == grid) {
+			found.append(bucket[i].primitive);
 		}
-
-		node = node->nextHashLink;
 	}
 }
 
@@ -388,17 +495,11 @@ void SpatialHash::getPrimitivesTouchingExtents(
 
 SpatialHash::~SpatialHash()
 {
-	for (unsigned int i = 0; i < numBuckets(); i++) {
-		if (nodes[i] != nullptr) {
-			while (nodes[i] != nullptr) {
-				SpatialNode* temp = nodes[i];
+	for (const Bucket& bucket : buckets) {
+		for (const BucketEntry& entry : bucket) {
+			delete entry.node;
 
-				nodes[i] = nodes[i]->nextHashLink;
-
-				delete temp;
-
-				nodesOut--;
-			}
+			nodesOut--;
 		}
 	}
 
@@ -412,19 +513,17 @@ SpatialHash::~SpatialHash()
 }
 
 SpatialHash::SpatialHash(World* world, ContactManager* contactManager)
-	: world(world), contactManager(contactManager), extraNodes(nullptr), nodesOut(0), maxBucket(0)
+	: world(world), contactManager(contactManager), buckets(numBuckets()), extraNodes(nullptr), nodesOut(0),
+	  maxBucket(0)
 {
-	std::vector<SpatialNode*> temp(numBuckets(), nullptr);
-
-	nodes.swap(temp);
 }
 
-unsigned int countGrids(SpatialNode* node)
+unsigned int SpatialHash::countGrids(const Bucket& bucket)
 {
 	std::set<Vector3int32> grids;
 
-	for (; node != nullptr; node = node->nextHashLink) {
-		grids.insert(node->gridId);
+	for (const BucketEntry& entry : bucket) {
+		grids.insert(entry.gridId);
 	}
 
 	return grids.size();
@@ -441,7 +540,7 @@ void SpatialHash::doStats() const
 
 	for (unsigned int i = 0; i < numBuckets(); i++) {
 		bucketCounts[i] = numNodes(i);
-		gridCounts[i] = countGrids(nodes[i]);
+		gridCounts[i] = countGrids(buckets[i]);
 	}
 
 	std::sort(bucketCounts.begin(), bucketCounts.end());

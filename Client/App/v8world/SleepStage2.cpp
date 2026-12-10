@@ -1,12 +1,15 @@
 #include "v8world/SleepStage2.h"
 
 #include "util/Velocity.h"
+#include "util/WorkerPool.h"
 #include "v8kernel/Body.h"
 #include "v8world/Clump2.h"
 #include "v8world/Joint.h"
 #include "v8world/Primitive.h"
 #include "v8world/SimJobStage.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 
 namespace RBX {
@@ -104,6 +107,37 @@ bool SleepStage::edgeIsAwake(Edge* edge)
 	return edge->inOrDownstreamOfStage(this);
 }
 
+void SleepStage::updateWakeable(Edge* edge)
+{
+	edge->setWakeable(edgeIsAwake(edge) && (edge->getEdgeState() == Sim::SLEEPING || isAffecting(edge)));
+}
+
+template <class Visitor>
+bool SleepStage::visitAffectingEdges(Assembly* assembly, Visitor visit)
+{
+	PrimIterator pEnd = assembly->assemblyPrimEnd();
+
+	for (PrimIterator pIt = assembly->assemblyPrimBegin(); pIt != pEnd; ++pIt) {
+		Primitive* p = *pIt;
+
+		const std::vector<Edge*>& wakeable = p->getWakeableEdges();
+
+		if (wakeable.empty()) {
+			continue;
+		}
+
+		Assembly* own = p->getAssembly();
+
+		for (Edge* edge : wakeable) {
+			if (isAffecting(edge) && own != edge->otherPrimitive(p)->getAssembly() && !visit(edge)) {
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 bool SleepStage::computeCanSleep(Assembly* assembly)
 {
 	return !Primitive::disableSleep && assembly->getCanSleep();
@@ -157,22 +191,22 @@ Sim::AssemblyState SleepStage::computeAssemblyState(Assembly* assembly)
 
 	bool allNeighborsSleeping = true;
 
-	for (EdgeIterator it = assembly->externalEdgeBegin(); it != assembly->externalEdgeEnd(); ++it) {
-		Edge* edge = *it;
+	bool forcedAwake = !visitAffectingEdges(assembly, [this, assembly, &allNeighborsSleeping](Edge* edge) {
+		Assembly* other = assembly->otherAssembly(edge);
 
-		if (edgeIsAwake(edge)) {
-			if (isAffecting(edge)) {
-				Assembly* other = assembly->otherAssembly(edge);
+		if (getState(other) == Sim::AWAKE) {
+			allNeighborsSleeping = false;
 
-				if (getState(other) == Sim::AWAKE) {
-					allNeighborsSleeping = false;
-
-					if (forceNeighborAwake(other)) {
-						return Sim::AWAKE;
-					}
-				}
+			if (forceNeighborAwake(other)) {
+				return false;
 			}
 		}
+
+		return true;
+	});
+
+	if (forcedAwake) {
+		return Sim::AWAKE;
 	}
 
 	return allNeighborsSleeping ? Sim::SLEEPING_DEEPLY : Sim::SLEEPING_CHECKING;
@@ -205,19 +239,9 @@ bool SleepStage::shouldSleep(Assembly* assembly)
 		return false;
 	}
 
-	for (EdgeIterator it = assembly->externalEdgeBegin(); it != assembly->externalEdgeEnd(); ++it) {
-		Edge* edge = *it;
-
-		if (edgeIsAwake(edge)) {
-			if (isAffecting(edge)) {
-				if (preventNeighborSleep(assembly->otherAssembly(edge))) {
-					return false;
-				}
-			}
-		}
-	}
-
-	return true;
+	return visitAffectingEdges(assembly, [this, assembly](Edge* edge) {
+		return !preventNeighborSleep(assembly->otherAssembly(edge));
+	});
 }
 
 void SleepStage::onAssemblyAdded(Assembly* assembly)
@@ -249,6 +273,8 @@ void SleepStage::changeJointState(Joint* j, Sim::EdgeState newState)
 	}
 
 	j->setEdgeState(newState);
+
+	updateWakeable(j);
 }
 
 void SleepStage::changeAssemblyState(Assembly* a, Sim::AssemblyState newState)
@@ -322,7 +348,7 @@ void SleepStage::onEdgeAdded(Edge* e)
 
 SleepStage::SleepStage(IStage* upstream, World* world)
 	: IWorldStage(upstream, new SimJobStage(this, world), world), externalBodyForceAdded(false), numContactsInStage(0),
-	  numContactsInKernel(0), throttling(false), uiStepId(-1),
+	  numContactsInKernel(0), throttling(false), uiStepId(-1), featureQueries(0),
 	  profilingCollision(new Profiling::CodeProfiler("Collision")), profilingWake(new Profiling::CodeProfiler("Wake")),
 	  profilingSleep(new Profiling::CodeProfiler("Sleep"))
 {
@@ -410,6 +436,114 @@ void SleepStage::stepAssembliesAwake()
 
 	toSleepingChecking.resize(0);
 
+	WorkerPool& pool = WorkerPool::singleton();
+
+	int numAwake = (int) awake.size();
+
+	if (pool.getNumThreads() > 1 && numAwake >= 64) {
+		static std::vector<Assembly*> awakeOrder;
+		static std::vector<char> awakeStepped;
+		static std::vector<char> awakeCanSleep;
+		static std::vector<char> awakeShouldSleep;
+		static std::vector<CoordinateFrame> awakeCofm;
+		static std::vector<float> awakeRadius;
+		static std::vector<RunningAverageState> awakeAverage;
+
+		awakeOrder.resize(numAwake);
+		awakeStepped.resize(numAwake);
+		awakeCanSleep.resize(numAwake);
+		awakeShouldSleep.resize(numAwake);
+		awakeCofm.resize(numAwake);
+		awakeRadius.resize(numAwake);
+		awakeAverage.resize(numAwake);
+
+		int index = 0;
+
+		for (AssemblySetIt it = awake.begin(); it != awake.end(); ++it, ++index) {
+			Assembly* assembly = *it;
+
+			awakeOrder[index] = assembly;
+			assembly->getSleepInfo()->stepIndex = index;
+
+			awakeStepped[index] = !throttling || !canThrottle(assembly);
+			awakeCanSleep[index] = computeCanSleep(assembly);
+			awakeRadius[index] = assembly->getMaxRadius();
+			awakeCofm[index] = assembly->getAssemblyPrimitiveConst()->getBody()->getBranchCofmCoordinateFrame();
+		}
+
+		auto updateAverages = [](int begin, int end) {
+			for (int i = begin; i < end; ++i) {
+				if (awakeStepped[i] && awakeCanSleep[i]) {
+					awakeAverage[i] = awakeOrder[i]->getSleepInfo()->runningAverageState;
+					awakeAverage[i].update(awakeCofm[i], awakeRadius[i]);
+				}
+			}
+		};
+
+		auto checkSleep = [this](int begin, int end) {
+			for (int i = begin; i < end; ++i) {
+				if (!awakeStepped[i]) {
+					continue;
+				}
+
+				bool result =
+					awakeCanSleep[i] && awakeAverage[i].withinTolerance(awakeCofm[i], awakeRadius[i], sleepTolerance());
+
+				if (result) {
+					Assembly* assembly = awakeOrder[i];
+
+					result = visitAffectingEdges(assembly, [this, assembly, i](Edge* edge) {
+						Assembly* other = assembly->otherAssembly(edge);
+
+						if (getState(other) == Sim::AWAKE) {
+							int j = other->getSleepInfo()->stepIndex;
+
+							RunningAverageState& average = j < i && awakeStepped[j] && awakeCanSleep[j]
+															   ? awakeAverage[j]
+															   : other->getSleepInfo()->runningAverageState;
+
+							return average.withinTolerance(awakeCofm[j], awakeRadius[j], sleepTolerance());
+						}
+
+						return true;
+					});
+				}
+
+				awakeShouldSleep[i] = result;
+			}
+		};
+
+		int blockSize = std::max(8, numAwake / (pool.getNumThreads() * 8));
+
+		pool.parallelFor(numAwake, blockSize, updateAverages);
+		pool.parallelFor(numAwake, blockSize, checkSleep);
+
+		for (int i = 0; i < numAwake; ++i) {
+			if (awakeStepped[i]) {
+				Assembly* assembly = awakeOrder[i];
+
+				if (awakeCanSleep[i]) {
+					assembly->getSleepInfo()->runningAverageState = awakeAverage[i];
+				}
+
+				if (awakeShouldSleep[i]) {
+					incrementSleepCount(assembly);
+
+					if (getSleepCount(assembly) > 20) {
+						toSleepingChecking.push_back(assembly);
+					}
+				}
+				else {
+					resetSleepCount(assembly);
+				}
+			}
+		}
+
+		changeAssemblyState(toSleepingChecking, Sim::SLEEPING_CHECKING);
+
+		return;
+	}
+
 	for (AssemblySetIt it = awake.begin(); it != awake.end(); ++it) {
 		Assembly* assembly = *it;
 
@@ -465,6 +599,32 @@ void SleepStage::wakeEvent(Edge* e)
 	}
 }
 
+void SleepStage::ContactList::fastAppend(Contact* contact)
+{
+	contact->steppingIndexFunc() = (int) entries.size();
+
+	entries.push_back({contact, contact->getPrimitive(0), contact->getPrimitive(1), false});
+}
+
+void SleepStage::ContactList::fastRemove(Contact* contact)
+{
+	int index = contact->steppingIndexFunc();
+
+	entries[index] = entries.back();
+	entries[index].contact->steppingIndexFunc() = index;
+
+	entries.pop_back();
+
+	contact->steppingIndexFunc() = -1;
+}
+
+void SleepStage::ContactList::clearQuiet()
+{
+	for (Entry& entry : entries) {
+		entry.quiet = false;
+	}
+}
+
 void SleepStage::changeContactState(Contact* c, Sim::EdgeState newState)
 {
 	Sim::EdgeState currentState = c->getEdgeState();
@@ -517,6 +677,8 @@ void SleepStage::changeContactState(Contact* c, Sim::EdgeState newState)
 	}
 
 	c->setEdgeState(newState);
+
+	updateWakeable(c);
 }
 
 void SleepStage::onEdgeRemoving(Edge* e)
@@ -541,6 +703,8 @@ void SleepStage::onEdgeRemoving(Edge* e)
 
 	e->setEdgeState(Sim::UNDEFINED);
 	e->removeFromStage(this);
+
+	updateWakeable(e);
 }
 
 void SleepStage::wakeEdge(Edge* e)
@@ -567,7 +731,7 @@ void SleepStage::changeContactState(const std::vector<Contact*>& contacts, Sim::
 	}
 }
 
-void SleepStage::stepContacts(ContactList& contacts)
+void SleepStage::stepContacts(ContactList& contacts, Sim::EdgeState listState)
 {
 	static std::vector<Contact*> toSleeping;
 	static std::vector<Contact*> toStepping;
@@ -579,26 +743,193 @@ void SleepStage::stepContacts(ContactList& contacts)
 	toTouching.resize(0);
 	toTouchingSleeping.resize(0);
 
-	for (int i = 0; i < contacts.size(); i++) {
-		Contact* c = contacts[i];
+	if (featureQueries != BlockBlockContact::getFeatureQueries()) {
+		featureQueries = BlockBlockContact::getFeatureQueries();
 
-		Primitive* p0 = c->getPrimitive(0);
-		Primitive* p1 = c->getPrimitive(1);
+		steppingContacts.clearQuiet();
+		touchingContacts.clearQuiet();
+	}
+
+	WorkerPool& pool = WorkerPool::singleton();
+
+	int numContacts = contacts.size();
+
+	if (pool.getNumThreads() > 1 && numContacts >= 64) {
+		enum ContactStep
+		{
+			STEP_DONE,
+			STEP_CHANGED,
+			STEP_DEFERRED,
+			STEP_STALE,
+		};
+
+		static std::vector<char> contactSteps;
+		static std::vector<char> contactStates;
+		static std::vector<Contact::GeoPairRequests> contactRequests;
+		static std::vector<int> staleContacts;
+
+		contactSteps.resize(numContacts);
+		contactStates.resize(numContacts);
+
+		if ((int) contactRequests.size() < numContacts) {
+			contactRequests.resize(numContacts);
+		}
+
+		std::atomic<int> matches(0);
+
+		auto changedState = [this, listState](const ContactList::Entry& entry, bool touching) {
+			Primitive* p0 = entry.p0;
+			Primitive* p1 = entry.p1;
+
+			bool moving = atLeastOneAssemblyMoving(p0->getAssembly(), p1->getAssembly());
+			bool canCollide = !p0->getDragging() && p0->getCanCollide() && !p1->getDragging() && p1->getCanCollide();
+
+			Sim::EdgeState state = computeContactState(moving, touching, canCollide, listState == Sim::TOUCHING);
+
+			return state != listState ? state : Sim::UNDEFINED;
+		};
+
+		auto stepContact = [this, &contacts, &changedState](int i, int& blockMatches) {
+			ContactList::Entry& entry = contacts[i];
+
+			Primitive* p0 = entry.p0;
+			Primitive* p1 = entry.p1;
+
+			ContactStep step = STEP_DONE;
+			Sim::EdgeState state = Sim::UNDEFINED;
+
+			if (!throttling || !p0->getBody()->getCanThrottle() || !p1->getBody()->getCanThrottle()) {
+				if (!p0->hasCurrentFastFuzzyExtents() || !p1->hasCurrentFastFuzzyExtents()) {
+					step = STEP_STALE;
+				}
+				else if (entry.quiet && !Primitive::aaBoxCollide(*p0, *p1)) {
+					state = changedState(entry, false);
+				}
+				else {
+					Contact* c = entry.contact;
+
+					if (c->stepConcurrent(uiStepId, contactRequests[i], blockMatches)) {
+						step = STEP_DEFERRED;
+					}
+					else {
+						entry.quiet = c->isQuiet();
+					}
+
+					state = changedState(entry, c->getComputedTouching());
+				}
+			}
+
+			if (step == STEP_DONE && state != Sim::UNDEFINED) {
+				step = STEP_CHANGED;
+			}
+
+			contactSteps[i] = (char) step;
+			contactStates[i] = (char) state;
+		};
+
+		auto stepAll = [&stepContact, &matches](int begin, int end) {
+			int blockMatches = 0;
+
+			for (int i = begin; i < end; i++) {
+				stepContact(i, blockMatches);
+			}
+
+			matches.fetch_add(blockMatches, std::memory_order_relaxed);
+		};
+
+		auto stepStale = [&stepContact, &matches](int begin, int end) {
+			int blockMatches = 0;
+
+			for (int i = begin; i < end; i++) {
+				stepContact(staleContacts[i], blockMatches);
+			}
+
+			matches.fetch_add(blockMatches, std::memory_order_relaxed);
+		};
+
+		pool.parallelFor(numContacts, std::max(16, numContacts / (pool.getNumThreads() * 8)), stepAll);
+
+		staleContacts.resize(0);
+
+		for (int i = 0; i < numContacts; i++) {
+			if (contactSteps[i] == STEP_STALE) {
+				contacts[i].p0->getFastFuzzyExtents();
+				contacts[i].p1->getFastFuzzyExtents();
+
+				staleContacts.push_back(i);
+			}
+		}
+
+		int numStale = (int) staleContacts.size();
+
+		pool.parallelFor(numStale, std::max(16, numStale / (pool.getNumThreads() * 8)), stepStale);
+
+		for (int i = 0; i < numContacts; i++) {
+			if (contactSteps[i] == STEP_DONE) {
+				continue;
+			}
+
+			ContactList::Entry& entry = contacts[i];
+
+			Contact* c = entry.contact;
+
+			if (contactSteps[i] == STEP_DEFERRED) {
+				c->stepDeferred(contactRequests[i]);
+				entry.quiet = c->isQuiet();
+			}
+
+			switch (contactStates[i]) {
+			case Sim::SLEEPING:
+				toSleeping.push_back(c);
+				break;
+
+			case Sim::TOUCHING_SLEEPING:
+				toTouchingSleeping.push_back(c);
+				break;
+
+			case Sim::STEPPING:
+				toStepping.push_back(c);
+				break;
+
+			case Sim::TOUCHING:
+				toTouching.push_back(c);
+				break;
+			}
+		}
+
+		Contact::addContactPairMatches(matches);
+
+		changeContactState(toSleeping, Sim::SLEEPING);
+		changeContactState(toStepping, Sim::STEPPING);
+		changeContactState(toTouching, Sim::TOUCHING);
+		changeContactState(toTouchingSleeping, Sim::TOUCHING_SLEEPING);
+
+		return;
+	}
+
+	for (int i = 0; i < contacts.size(); i++) {
+		ContactList::Entry& entry = contacts[i];
+
+		Contact* c = entry.contact;
+
+		Primitive* p0 = entry.p0;
+		Primitive* p1 = entry.p1;
 
 		if (!throttling || !p0->getBody()->getCanThrottle() || !p1->getBody()->getCanThrottle()) {
 			bool moving = atLeastOneAssemblyMoving(p0->getAssembly(), p1->getAssembly());
 
-			bool touching = c->step(uiStepId);
+			bool touching = false;
+
+			if (!entry.quiet || Primitive::aaBoxCollide(*p0, *p1)) {
+				touching = c->step(uiStepId);
+				entry.quiet = c->isQuiet();
+			}
 
 			bool canCollide = !p0->getDragging() && p0->getCanCollide() && !p1->getDragging() && p1->getCanCollide();
 
-			// clang-format off
-			Sim::EdgeState edgeState = c->getEdgeState(); bool wasTouching = edgeState == Sim::TOUCHING;
-			// clang-format on
+			Sim::EdgeState state = computeContactState(moving, touching, canCollide, listState == Sim::TOUCHING);
 
-			Sim::EdgeState state = computeContactState(moving, touching, canCollide, wasTouching);
-
-			if (state != edgeState) {
+			if (state != listState) {
 				switch (state) {
 				case Sim::SLEEPING:
 					toSleeping.push_back(c);
@@ -635,25 +966,43 @@ void SleepStage::wakeAssemblyAndNeighbors(Assembly* assembly, int recurseDepth)
 			changeAssemblyState(assembly, Sim::AWAKE);
 		}
 
-		for (EdgeIterator it = assembly->externalEdgeBegin(); it != assembly->externalEdgeEnd(); ++it) {
-			Edge* edge = *it;
+		for (Primitive* p : assembly->getAssemblyPrimitives()) {
+			const std::vector<Edge*>& wakeable = p->getWakeableEdges();
 
-			if (edgeIsAwake(edge)) {
-				wakeEdge(edge);
+			if (wakeable.empty()) {
+				continue;
+			}
 
-				if (isAffecting(edge)) {
-					Assembly* other = assembly->otherAssembly(edge);
+			Assembly* own = p->getAssembly();
 
-					if (recurseDepth > 0) {
-						if (getState(other) != Sim::AWAKE) {
-							wakeAssemblyAndNeighbors(other, recurseDepth - 1);
+			size_t begin = wakeEdges.size();
+
+			wakeEdges.insert(wakeEdges.end(), wakeable.begin(), wakeable.end());
+
+			size_t end = wakeEdges.size();
+
+			for (size_t i = begin; i < end; i++) {
+				Edge* edge = wakeEdges[i];
+
+				if (edge->getWakeable() && own != edge->otherPrimitive(p)->getAssembly()) {
+					wakeEdge(edge);
+
+					if (isAffecting(edge)) {
+						Assembly* other = assembly->otherAssembly(edge);
+
+						if (recurseDepth > 0) {
+							if (getState(other) != Sim::AWAKE) {
+								wakeAssemblyAndNeighbors(other, recurseDepth - 1);
+							}
 						}
-					}
-					else if (getState(other) == Sim::SLEEPING_DEEPLY) {
-						changeAssemblyState(other, Sim::SLEEPING_CHECKING);
+						else if (getState(other) == Sim::SLEEPING_DEEPLY) {
+							changeAssemblyState(other, Sim::SLEEPING_CHECKING);
+						}
 					}
 				}
 			}
+
+			wakeEdges.resize(begin);
 		}
 	}
 }
@@ -709,7 +1058,7 @@ void SleepStage::stepWorld(int worldStepId, int _uiStepId, bool _throttling)
 	{
 		Profiling::Mark mark(*profilingCollision, false);
 
-		stepContacts(steppingContacts);
+		stepContacts(steppingContacts, Sim::STEPPING);
 
 		stepJoints();
 
@@ -729,7 +1078,7 @@ void SleepStage::stepWorld(int worldStepId, int _uiStepId, bool _throttling)
 		stepAssembliesWakePending();
 	}
 
-	stepContacts(touchingContacts);
+	stepContacts(touchingContacts, Sim::TOUCHING);
 
 	stepAssembliesRecursiveWakePending();
 	stepAssembliesWakePending();

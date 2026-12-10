@@ -4,6 +4,7 @@
 #include "v8kernel/Link.h"
 #include "v8kernel/SimBody.h"
 
+#include <atomic>
 #include <cstddef>
 
 namespace RBX {
@@ -19,17 +20,36 @@ void Body::updatePV() const
 	}
 }
 
+void Body::updateBranchPV() const
+{
+	updatePV();
+
+	for (int i = 0; i < numChildren(); ++i) {
+		getChild(i)->updateBranchPV();
+	}
+}
+
 int Body::getNextStateIndex()
 {
-	static int p = 1;
+	static const int blockSize = 0x1000;
+	static std::atomic<int> nextBlock(2);
 
-	p = p + 1;
+	thread_local int current = 0;
+	thread_local int last = 0;
 
-	if (p == 0x7fffffff) {
-		p = 1;
+	if (current == last) {
+		int block = nextBlock.load(std::memory_order_relaxed);
+		int start;
+
+		do {
+			start = block > 0x7fffffff - blockSize ? 1 : block;
+		} while (!nextBlock.compare_exchange_weak(block, start + blockSize, std::memory_order_relaxed));
+
+		current = start - 1;
+		last = current + blockSize;
 	}
 
-	return p;
+	return ++current;
 }
 
 void Body::advanceStateIndex()

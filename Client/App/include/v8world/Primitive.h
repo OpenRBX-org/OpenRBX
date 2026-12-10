@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <vector>
 
 namespace RBX {
 
@@ -79,6 +80,19 @@ public:
 			next1 = edge;
 		}
 	}
+
+	Edge* getPrev(const Primitive* primitive) const { return primitive == prim0 ? prev0 : prev1; }
+
+	void setPrev(Primitive* primitive, Edge* edge)
+	{
+		if (primitive == prim0) {
+			prev0 = edge;
+		}
+		else {
+			prev1 = edge;
+		}
+	}
+
 	bool links(const Primitive*) const;
 	bool links(Primitive*, Primitive*) const;
 
@@ -88,11 +102,16 @@ public:
 	Primitive* otherPrimitive(int) const;
 	int getPrimitiveId(const Primitive*) const;
 
-	bool getInEdgeList() const { return inEdgeList; }
-	void setInEdgeList(bool value) { inEdgeList = value; }
+	void setListOrder(long long value) { listOrder = value; }
+
+	int getEdgeListIndex() const { return edgeListIndex; }
+	void setEdgeListIndex(int value) { edgeListIndex = value; }
 
 	Sim::EdgeState getEdgeState() const { return edgeState; }
 	void setEdgeState(Sim::EdgeState value) { edgeState = value; }
+
+	bool getWakeable() const { return wakeable; }
+	void setWakeable(bool value);
 
 private:
 	Sim::EdgeState edgeState;
@@ -100,7 +119,11 @@ private:
 	Primitive* prim1;
 	Edge* next0;
 	Edge* next1;
-	bool inEdgeList;
+	Edge* prev0;
+	Edge* prev1;
+	long long listOrder;
+	int edgeListIndex;
+	bool wakeable;
 };
 
 class EdgeList
@@ -124,6 +147,7 @@ public:
 	static bool disableSleep;
 
 private:
+	friend class Edge;
 	friend class SpatialHash;
 	friend class World;
 
@@ -134,9 +158,11 @@ private:
 	unsigned int sizeMultiplier;
 	EdgeList contacts;
 	EdgeList joints;
+	std::vector<Edge*> wakeableEdges;
 	int worldIndex;
 	World* world;
 	Clump* clump;
+	int clumpIndex;
 	int clumpDepth;
 	int traverseId;
 
@@ -207,6 +233,7 @@ public:
 	void setGuid(const Guid& value);
 
 	int& worldIndexFunc() { return worldIndex; }
+	int& clumpIndexFunc() { return clumpIndex; }
 
 	unsigned int getSizeMultiplier() const { return sizeMultiplier; }
 	void setSizeMultiplier(unsigned int multiplier);
@@ -219,6 +246,7 @@ public:
 	int countNumJoints() const;
 	int getNumContacts() const;
 	int getNumEdges() const;
+	const std::vector<Edge*>& getWakeableEdges() const { return wakeableEdges; }
 	bool hasEdge();
 
 	void setClump(Clump* value);
@@ -259,6 +287,7 @@ private:
 
 public:
 	const Extents& getFastFuzzyExtents() const;
+	bool hasCurrentFastFuzzyExtents() const;
 	static float squaredDistance(const Primitive&, const Primitive&);
 
 	void setSurfaceData(NormalId normalId, const SurfaceData& value);
@@ -311,6 +340,7 @@ public:
 
 	static Joint* getJoint(Primitive* p0, Primitive* p1);
 	static Contact* getContact(Primitive* p0, Primitive* p1);
+	static void prefetchContact(Primitive* p0, Primitive* p1);
 
 	static bool aaBoxCollide(const Primitive& p0, const Primitive& p1)
 	{

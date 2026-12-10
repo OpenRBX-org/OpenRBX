@@ -74,29 +74,41 @@ private:
 	void removeNodeFromHash(SpatialNode* remove);
 	void returnNode(SpatialNode* node);
 	void destroyNode(SpatialNode* destroy);
-	bool shareCommonGrid(Primitive* me, Primitive* other);
+	static bool shareCommonGrid(const SpatialNode* nodes, const Primitive* other);
 	bool hashHasPrimitive(Primitive*, int, const Vector3int32&);
 	static void computeMinMax(const Primitive*, Vector3int32&, Vector3int32&);
 	static void computeMinMax(const Extents& extents, Vector3int32& min, Vector3int32& max);
 	static Extents computeMinMax(const Extents&);
 
 	void changeMinMax(Primitive* p, const Extents& change, const Extents& oldBox, const Extents& newBox);
+	void addPairEvent(Primitive* p0, Primitive* p1, bool release);
+	void flushPairEvents();
 	void primitiveExtentsChanged(Primitive* p);
-	unsigned int numNodes(unsigned int bucket) const
+	unsigned int numNodes(unsigned int bucket) const { return (unsigned int) buckets[bucket].size(); }
+
+	struct BucketEntry
 	{
-		SpatialNode* const& head = nodes[bucket];
-		unsigned int answer = 0;
+		Primitive* primitive;
+		SpatialNode* node;
+		Vector3int32 gridId;
+	};
 
-		for (SpatialNode* node = head; node != nullptr; node = node->nextHashLink) {
-			answer++;
-		}
+	using Bucket = std::vector<BucketEntry>;
 
-		return answer;
-	}
+	static unsigned int countGrids(const Bucket& bucket);
+	static void prefetchExtents(const Bucket& bucket);
+
+	struct PairEvent
+	{
+		Primitive* p0;
+		Primitive* p1;
+		bool release;
+	};
 
 	World* world;
 	ContactManager* contactManager;
-	std::vector<SpatialNode*> nodes;
+	std::vector<Bucket> buckets;
+	std::vector<PairEvent> pairEvents;
 	SpatialNode* extraNodes;
 	int nodesOut;
 	int maxBucket;

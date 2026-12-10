@@ -4,6 +4,7 @@
 #include "util/Events.h"
 #include "util/IndexArray.h"
 #include "util/Profiling.h"
+#include "v8world/ContactPairMap.h"
 #include "v8world/IWorldStage.h"
 #include "v8world/Primitive.h"
 
@@ -142,6 +143,8 @@ public:
 	void assertInStep();
 
 private:
+	friend class Primitive;
+
 	void createJoints(Primitive* p, std::set<Primitive*>* ignoreGroup);
 	void destroyJoints(Primitive* p, std::set<Primitive*>* ignoreGroup);
 
@@ -163,6 +166,8 @@ private:
 	PrimitiveArray primitives;
 
 	std::set<Joint*> breakableJoints;
+
+	ContactPairMap contactPairs;
 
 	int numJoints;
 	int numContacts;

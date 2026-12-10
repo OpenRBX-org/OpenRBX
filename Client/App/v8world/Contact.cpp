@@ -16,14 +16,21 @@ namespace RBX {
 int Contact::contactPairMatches;
 int Contact::contactPairMisses;
 
+int BlockBlockContact::featureQueries;
+
 Contact::Contact(Primitive* p0, Primitive* p1)
-	: Edge(p0, p1), lastContactStep(-1), steppingIndex(-1), jointK(0), elasticJointK(0), kFriction(0)
+	: Edge(p0, p1), lastContactStep(-1), steppingIndex(-1), jointK(0), elasticJointK(0), kFriction(0),
+	  computedTouching(false), applyDeferred(false), newTouch(false)
 {
 }
 
 bool Contact::step(int uiStepId)
 {
-	bool touching = stepContact();
+	GeoPairRequests requests;
+
+	bool touching = computeContact(requests);
+
+	applyContact(touching, requests);
 
 	if (touching) {
 		if (lastContactStep == -1) {
@@ -39,6 +46,36 @@ bool Contact::step(int uiStepId)
 	}
 
 	return touching;
+}
+
+bool Contact::stepConcurrent(int uiStepId, GeoPairRequests& requests, int& matches)
+{
+	computedTouching = computeContact(requests);
+	applyDeferred = !tryApplyContact(computedTouching, requests, matches);
+	newTouch = false;
+
+	if (computedTouching) {
+		newTouch = lastContactStep == -1;
+		lastContactStep = uiStepId;
+	}
+	else {
+		if (lastContactStep < uiStepId) {
+			lastContactStep = -1;
+		}
+	}
+
+	return applyDeferred || newTouch;
+}
+
+void Contact::stepDeferred(const GeoPairRequests& requests)
+{
+	if (applyDeferred) {
+		applyContact(computedTouching, requests);
+	}
+
+	if (newTouch) {
+		Primitive::onNewTouch(getPrimitive(0), getPrimitive(1));
+	}
 }
 
 bool Contact::computeIsAdjacent(float spaceAllowed)
@@ -91,9 +128,14 @@ bool BallBallContact::computeIsColliding(float overlapIgnored)
 	return false;
 }
 
-bool BallBallContact::stepContact()
+bool BallBallContact::computeContact(GeoPairRequests&)
 {
-	if (BallBallContact::computeIsColliding(0.0f)) {
+	return BallBallContact::computeIsColliding(0.0f);
+}
+
+void BallBallContact::applyContact(bool touching, const GeoPairRequests&)
+{
+	if (touching) {
 
 		if (inKernel()) {
 
@@ -115,12 +157,32 @@ bool BallBallContact::stepContact()
 			connector->setBallBall(body0, body1, radius0, radius0 + radius1);
 		}
 
-		return true;
+		return;
 	}
 
 	deleteAllConnectors();
+}
 
-	return false;
+bool BallBallContact::tryApplyContact(bool touching, const GeoPairRequests&, int&)
+{
+	if (touching) {
+
+		if (inKernel()) {
+
+			if (ballBallConnector == nullptr) {
+				return false;
+			}
+
+			float radius0 = ball(0)->getRadius();
+			float radius1 = ball(1)->getRadius();
+
+			ballBallConnector->setBallBall(getBody(0), getBody(1), radius0, radius0 + radius1);
+		}
+
+		return true;
+	}
+
+	return ballBallConnector == nullptr;
 }
 
 bool BallBlockContact::computeIsColliding(
@@ -150,7 +212,7 @@ bool BallBlockContact::computeIsColliding(
 	return false;
 }
 
-bool BallBlockContact::stepContact()
+bool BallBlockContact::computeContact(GeoPairRequests&)
 {
 	int onBorder;
 	Vector3int16 clip;
@@ -159,16 +221,44 @@ bool BallBlockContact::stepContact()
 	if (computeIsColliding(onBorder, clip, projectionInBlock, 0.0f)) {
 
 		if (inKernel()) {
+			pairType = onBorder != 0 ? block()->getBallBlockInfo(onBorder, clip, offset, normalID)
+									 : block()->getBallInsideInfo(projectionInBlock, offset, normalID);
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+void BallBlockContact::applyContact(bool touching, const GeoPairRequests&)
+{
+	if (touching) {
+
+		if (inKernel()) {
 
 			if (ballBlockConnector == nullptr) {
 				ballBlockConnector = createConnector();
 			}
 
-			const Vector3* offset;
-			NormalId normalID;
+			ballBlockConnector->setBallBlock(getBody(0), getBody(1), ball()->getRadius(), offset, normalID, pairType);
+		}
 
-			GeoPairType pairType = onBorder != 0 ? block()->getBallBlockInfo(onBorder, clip, offset, normalID)
-												 : block()->getBallInsideInfo(projectionInBlock, offset, normalID);
+		return;
+	}
+
+	deleteAllConnectors();
+}
+
+bool BallBlockContact::tryApplyContact(bool touching, const GeoPairRequests&, int&)
+{
+	if (touching) {
+
+		if (inKernel()) {
+
+			if (ballBlockConnector == nullptr) {
+				return false;
+			}
 
 			ballBlockConnector->setBallBlock(getBody(0), getBody(1), ball()->getRadius(), offset, normalID, pairType);
 		}
@@ -176,9 +266,60 @@ bool BallBlockContact::stepContact()
 		return true;
 	}
 
-	deleteAllConnectors();
+	return ballBlockConnector == nullptr;
+}
 
-	return false;
+namespace {
+
+struct FreeBlocks
+{
+	static const int capacity = 0x4000;
+
+	void* first = nullptr;
+	int count = 0;
+
+	~FreeBlocks()
+	{
+		while (first != nullptr) {
+			void* next = *static_cast<void**>(first);
+
+			::operator delete(first);
+
+			first = next;
+		}
+	}
+};
+
+thread_local FreeBlocks freeBlocks;
+
+} // namespace
+
+void* BlockBlockContact::operator new(size_t size)
+{
+	void* block = freeBlocks.first;
+
+	if (block == nullptr) {
+		return ::operator new(size);
+	}
+
+	freeBlocks.first = *static_cast<void**>(block);
+	freeBlocks.count--;
+
+	return block;
+}
+
+void BlockBlockContact::operator delete(void* block)
+{
+	if (freeBlocks.count == FreeBlocks::capacity) {
+		::operator delete(block);
+
+		return;
+	}
+
+	*static_cast<void**>(block) = freeBlocks.first;
+
+	freeBlocks.first = block;
+	freeBlocks.count++;
 }
 
 bool BlockBlockContact::getBestPlaneEdge(bool& planeContact, float overlapIgnored)
@@ -333,10 +474,17 @@ bool BlockBlockContact::computeIsColliding(float overlapIgnored)
 
 		bool temp;
 
+		featureQueries++;
+
 		return getBestPlaneEdge(temp, overlapIgnored);
 	}
 
 	return false;
+}
+
+bool BlockBlockContact::isQuiet() const
+{
+	return connectors.empty() && matched.empty() && feature[0] == -1 && feature[1] == -1 && lastContactStep == -1;
 }
 
 void BlockBlockContact::deleteAllConnectors()
@@ -394,56 +542,87 @@ ContactConnector* BlockBlockContact::matchContactConnector(
 	return c;
 }
 
-void BlockBlockContact::loadGeoPairEdgeEdge(int b0, int b1, int edge0, int edge1)
-{
-	NormalId normalID0 = block(b0)->getEdgeNormal(edge0);
-	NormalId normalID1 = block(b1)->getEdgeNormal(edge1);
-
-	ContactConnector* c = matchContactConnector(getBody(b0), getBody(b1), EDGE_EDGE_PAIR, normalID0, normalID1);
-
-	c->setEdgeEdge(
-		getBody(b0), getBody(b1), block(b0)->getEdgeVertex(edge0), block(b1)->getEdgeVertex(edge1), normalID0, normalID1
-	);
-}
-
-void BlockBlockContact::loadGeoPairPointPlane(
-	int pointBody, int planeBody, int pointID, NormalId pointFaceID, NormalId planeFaceID
+void BlockBlockContact::getRequestMatch(
+	const GeoPairRequest& request, Body*& b0, Body*& b1, GeoPairType& pairType, int& param0, int& param1
 )
 {
-	ContactConnector* c =
-		matchContactConnector(getBody(pointBody), getBody(planeBody), POINT_PLANE_PAIR, pointID, planeFaceID);
+	b0 = getBody(request.body0);
+	b1 = getBody(request.body1);
 
-	c->setPointPlane(
-		getBody(pointBody),
-		getBody(planeBody),
-		block(pointBody)->getFaceVertex(pointFaceID, pointID),
-		block(planeBody)->getFaceVertex(planeFaceID, 0),
-		pointID,
-		planeFaceID
-	);
+	switch (request.type) {
+	case REQUEST_EDGE_EDGE:
+		pairType = EDGE_EDGE_PAIR;
+		param0 = block(request.body0)->getEdgeNormal(request.id0);
+		param1 = block(request.body1)->getEdgeNormal(request.id1);
+		break;
+
+	case REQUEST_POINT_PLANE:
+		pairType = POINT_PLANE_PAIR;
+		param0 = request.id0;
+		param1 = request.id2;
+		break;
+
+	default:
+		pairType = EDGE_EDGE_PLANE_PAIR;
+		param0 = block(request.body0)->getEdgeNormal(request.id0);
+		param1 = block(request.body1)->getEdgeNormal(request.id1);
+		break;
+	}
 }
 
-void BlockBlockContact::loadGeoPairEdgeEdgePlane(int edgeBody, int planeBody, int edge0, int edge1)
+void BlockBlockContact::loadGeoPair(const GeoPairRequest& request, ContactConnector* c)
 {
-	NormalId normalID0 = block(edgeBody)->getEdgeNormal(edge0);
-	NormalId normalID1 = block(planeBody)->getEdgeNormal(edge1);
+	switch (request.type) {
+	case REQUEST_EDGE_EDGE: {
+		NormalId normalID0 = block(request.body0)->getEdgeNormal(request.id0);
+		NormalId normalID1 = block(request.body1)->getEdgeNormal(request.id1);
 
-	ContactConnector* c =
-		matchContactConnector(getBody(edgeBody), getBody(planeBody), EDGE_EDGE_PLANE_PAIR, normalID0, normalID1);
+		c->setEdgeEdge(
+			getBody(request.body0),
+			getBody(request.body1),
+			block(request.body0)->getEdgeVertex(request.id0),
+			block(request.body1)->getEdgeVertex(request.id1),
+			normalID0,
+			normalID1
+		);
+		break;
+	}
 
-	c->setEdgeEdgePlane(
-		getBody(edgeBody),
-		getBody(planeBody),
-		block(edgeBody)->getEdgeVertex(edge0),
-		block(planeBody)->getEdgeVertex(edge1),
-		normalID0,
-		normalID1,
-		planeID,
-		block(edgeBody)->getGridSize()[normalID0 % 3]
-	);
+	case REQUEST_POINT_PLANE: {
+		NormalId pointFaceID = (NormalId) request.id1;
+		NormalId planeFaceID = (NormalId) request.id2;
+
+		c->setPointPlane(
+			getBody(request.body0),
+			getBody(request.body1),
+			block(request.body0)->getFaceVertex(pointFaceID, request.id0),
+			block(request.body1)->getFaceVertex(planeFaceID, 0),
+			request.id0,
+			planeFaceID
+		);
+		break;
+	}
+
+	default: {
+		NormalId normalID0 = block(request.body0)->getEdgeNormal(request.id0);
+		NormalId normalID1 = block(request.body1)->getEdgeNormal(request.id1);
+
+		c->setEdgeEdgePlane(
+			getBody(request.body0),
+			getBody(request.body1),
+			block(request.body0)->getEdgeVertex(request.id0),
+			block(request.body1)->getEdgeVertex(request.id1),
+			normalID0,
+			normalID1,
+			planeID,
+			block(request.body0)->getGridSize()[normalID0 % 3]
+		);
+		break;
+	}
+	}
 }
 
-int BlockBlockContact::intersectRectQuad(Vector2& planeRect, Vector2 (&otherQuad)[4])
+int BlockBlockContact::intersectRectQuad(GeoPairRequests& requests, Vector2& planeRect, Vector2 (&otherQuad)[4])
 {
 	bool rectCrossQuad[4][4];
 
@@ -490,7 +669,7 @@ int BlockBlockContact::intersectRectQuad(Vector2& planeRect, Vector2 (&otherQuad
 
 	for (int i = 3; i >= 0; i--) {
 		if (quadIn[i]) {
-			loadGeoPairPointPlane(bOther, bPlane, i, otherPlaneID, planeID);
+			addRequest(requests, REQUEST_POINT_PLANE, bOther, bPlane, i, otherPlaneID, planeID);
 
 			found++;
 		}
@@ -532,7 +711,7 @@ int BlockBlockContact::intersectRectQuad(Vector2& planeRect, Vector2 (&otherQuad
 
 	for (int j = 0; j < 4; j++) {
 		if (rectIn[j]) {
-			loadGeoPairPointPlane(bPlane, bOther, j, planeID, otherPlaneID);
+			addRequest(requests, REQUEST_POINT_PLANE, bPlane, bOther, j, planeID, otherPlaneID);
 
 			found++;
 		}
@@ -549,11 +728,14 @@ int BlockBlockContact::intersectRectQuad(Vector2& planeRect, Vector2 (&otherQuad
 
 				if (quadCrossRect[j][i] != quadCrossRect[j][(i + 1) % 4]) {
 
-					loadGeoPairEdgeEdgePlane(
+					addRequest(
+						requests,
+						REQUEST_EDGE_EDGE_PLANE,
 						bOther,
 						bPlane,
 						block(bOther)->faceVertexToEdge(otherPlaneID, (j + 3) % 4),
-						block(bPlane)->faceVertexToEdge(planeID, i)
+						block(bPlane)->faceVertexToEdge(planeID, i),
+						0
 					);
 
 					found++;
@@ -565,7 +747,7 @@ int BlockBlockContact::intersectRectQuad(Vector2& planeRect, Vector2 (&otherQuad
 	return found;
 }
 
-int BlockBlockContact::computePlaneContact()
+int BlockBlockContact::computePlaneContact(GeoPairRequests& requests)
 {
 	if (feature[0] >= 0) {
 		planeID = (NormalId) feature[0];
@@ -609,39 +791,136 @@ int BlockBlockContact::computePlaneContact()
 		otherQuad[i] = otherBlock.getProjectedVertex(otherVertexPlaneCoords, planeID);
 	}
 
-	return intersectRectQuad(planeRect, otherQuad);
+	return intersectRectQuad(requests, planeRect, otherQuad);
 }
 
-bool BlockBlockContact::stepContact()
+void BlockBlockContact::addRequest(
+	GeoPairRequests& requests, GeoPairRequestType type, int body0, int body1, int id0, int id1, int id2
+)
+{
+	GeoPairRequest& request = requests.requests[requests.count++];
+
+	request.type = (unsigned char) type;
+	request.body0 = (unsigned char) body0;
+	request.body1 = (unsigned char) body1;
+	request.id0 = (unsigned char) id0;
+	request.id1 = (unsigned char) id1;
+	request.id2 = (unsigned char) id2;
+}
+
+bool BlockBlockContact::computeContact(GeoPairRequests& requests)
 {
 	bool planeContact;
 
 	if (Primitive::aaBoxCollide(*getPrimitive(0), *getPrimitive(1)) && getBestPlaneEdge(planeContact, 0.0f)) {
 
 		if (inKernel()) {
+			requests.count = 0;
+
+			if (planeContact) {
+				computePlaneContact(requests);
+			}
+			else {
+				addRequest(requests, REQUEST_EDGE_EDGE, 0, 1, feature[0] - 6, feature[1] - 6, 0);
+			}
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+void BlockBlockContact::applyContact(bool touching, const GeoPairRequests& requests)
+{
+	if (touching) {
+
+		if (inKernel()) {
 
 			matched.resize(0);
 			matched.resize(connectors.size());
 
-			if (planeContact) {
-				computePlaneContact();
-			}
-			else {
-				loadGeoPairEdgeEdge(0, 1, feature[0] - 6, feature[1] - 6);
+			for (int i = 0; i < requests.count; i++) {
+				Body* b0;
+				Body* b1;
+				GeoPairType pairType;
+				int param0;
+				int param1;
+
+				getRequestMatch(requests.requests[i], b0, b1, pairType, param0, param1);
+
+				loadGeoPair(requests.requests[i], matchContactConnector(b0, b1, pairType, param0, param1));
 			}
 
 			deleteUnmatchedConnectors();
 		}
 
-		return true;
+		return;
 	}
 
 	deleteAllConnectors();
 
 	feature[0] = -1;
 	feature[1] = -1;
+}
 
-	return false;
+bool BlockBlockContact::tryApplyContact(bool touching, const GeoPairRequests& requests, int& matches)
+{
+	if (!touching) {
+		if (!connectors.empty() || !matched.empty()) {
+			return false;
+		}
+
+		feature[0] = -1;
+		feature[1] = -1;
+
+		return true;
+	}
+
+	if (!inKernel()) {
+		return true;
+	}
+
+	if ((int) connectors.size() != requests.count) {
+		return false;
+	}
+
+	ContactConnector* requestConnectors[GeoPairRequests::capacity];
+
+	matched.resize(0);
+	matched.resize(connectors.size());
+
+	for (int i = 0; i < requests.count; i++) {
+		Body* b0;
+		Body* b1;
+		GeoPairType pairType;
+		int param0;
+		int param1;
+
+		getRequestMatch(requests.requests[i], b0, b1, pairType, param0, param1);
+
+		requestConnectors[i] = nullptr;
+
+		for (unsigned int j = 0; j < matched.size(); j++) {
+			if (!matched[j] && connectors[j]->match(b0, b1, pairType, param0, param1)) {
+				matched[j] = true;
+				requestConnectors[i] = connectors[j];
+				break;
+			}
+		}
+
+		if (requestConnectors[i] == nullptr) {
+			return false;
+		}
+	}
+
+	for (int i = 0; i < requests.count; i++) {
+		loadGeoPair(requests.requests[i], requestConnectors[i]);
+	}
+
+	matches += requests.count;
+
+	return true;
 }
 
 } // namespace RBX

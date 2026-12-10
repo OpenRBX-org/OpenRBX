@@ -26,8 +26,8 @@ bool Connector::getBroken()
 }
 
 RotateConnector::RotateConnector(Point* base0, Point* ray0, Point* ref0, Point* ref1, float kValue, float armLength)
-	: k(kValue * armLength * armLength), base0(base0), ray0(ray0), ref0(ref0), ref1(ref1), lastRotation(0.0f),
-	  windings(0)
+	: Connector(ROTATE_CONNECTOR), k(kValue * armLength * armLength), base0(base0), ray0(ray0), ref0(ref0), ref1(ref1),
+	  lastRotation(0.0f), windings(0)
 {
 }
 
@@ -82,6 +82,25 @@ void RotateConnector::computeParams(Vector3& normal, float& rotation, float& rot
 
 void RotateConnector::computeForce(float dt, bool throttling)
 {
+	computeAppliedTorque();
+
+	ref0->getBody()->accumulateTorque(-appliedTorque);
+	ref1->getBody()->accumulateTorque(appliedTorque);
+}
+
+void RotateConnector::torqueToRoot(Body* root)
+{
+	if (ref0->getBody()->getRoot() == root) {
+		ref0->getBody()->accumulateTorque(-appliedTorque);
+	}
+
+	if (ref1->getBody()->getRoot() == root) {
+		ref1->getBody()->accumulateTorque(appliedTorque);
+	}
+}
+
+void RotateConnector::computeAppliedTorque()
+{
 	Vector3 normal(0.0f, 0.0f, 0.0f);
 	float rotation;
 	float rotVel;
@@ -97,39 +116,90 @@ void RotateConnector::computeForce(float dt, bool throttling)
 
 	float torqueMag = (input.get() - rotation) * k;
 
-	Vector3 torque = normal * torqueMag;
-
-	ref0->getBody()->accumulateTorque(-torque);
-	ref1->getBody()->accumulateTorque(torque);
+	appliedTorque = normal * torqueMag;
 }
 
 void PointToPointBreakConnector::computeForce(float dt, bool throttling)
 {
-	if (!broken) {
-		Vector3 force = (point1->getWorldPos() - point0->getWorldPos()) * -k;
+	if (computeAppliedForce()) {
+		forceToPoints(appliedForce);
+	}
+}
 
-		broken = breakForce < Math::taxiCabMagnitude(force);
+bool PointToPointBreakConnector::computeAppliedForce()
+{
+	applied = !broken;
 
-		forceToPoints(force);
+	if (applied) {
+		appliedForce = (point1->getWorldPos() - point0->getWorldPos()) * -k;
+
+		broken = breakForce < Math::taxiCabMagnitude(appliedForce);
+	}
+
+	return applied;
+}
+
+void PointToPointBreakConnector::forceToPoint(Point* point)
+{
+	if (applied) {
+		if (point0 == point) {
+			point->accumulateForce(-appliedForce);
+		}
+
+		if (point1 == point) {
+			point->accumulateForce(appliedForce);
+		}
 	}
 }
 
 void NormalBreakConnector::computeForce(float dt, bool throttling)
 {
-	if (!broken) {
+	if (computeAppliedForce()) {
+		forceToPoints(appliedForce);
+	}
+}
+
+bool NormalBreakConnector::computeAppliedForce()
+{
+	applied = !broken;
+
+	if (applied) {
 		const CoordinateFrame& coord0 = point0->getBody()->getCoordinateFrame();
 
 		Vector3 normal = Math::getWorldNormal(normalIdBody0, coord0);
 
-		Vector3 force = (point1->getWorldPos() - point0->getWorldPos()) * -k;
+		appliedForce = (point1->getWorldPos() - point0->getWorldPos()) * -k;
 
-		broken = breakForce < -force.dot(normal);
-
-		forceToPoints(force);
+		broken = breakForce < -appliedForce.dot(normal);
 	}
+
+	return applied;
 }
 
 void ContactConnector::computeForce(const float dt, bool throttling)
+{
+	if (computeAppliedForce(dt)) {
+		geoPair.forceToBodies(appliedForce, appliedPosition);
+	}
+}
+
+void ContactConnector::forceToRoot(Body* root)
+{
+	if (applied) {
+		Body* body0 = geoPair.getBody(0);
+		Body* body1 = geoPair.getBody(1);
+
+		if (body0->getRoot() == root) {
+			body0->accumulateForce(-appliedForce, appliedPosition);
+		}
+
+		if (body1->getRoot() == root) {
+			body1->accumulateForce(appliedForce, appliedPosition);
+		}
+	}
+}
+
+bool ContactConnector::computeAppliedForce(const float dt)
 {
 	PairParams params;
 
@@ -162,13 +232,16 @@ void ContactConnector::computeForce(const float dt, bool throttling)
 		forceMagLast = (firstApproach - params.length) * (normalVel < 0.0f ? k : kNeg);
 		forceMagLast = params.length <= threshold ? forceMagLast : 0.0f;
 
-		Vector3 force = forceMagLast * params.normal - frictionOffset * kApplied;
-
-		geoPair.forceToBodies(force, params.position);
+		appliedForce = forceMagLast * params.normal - frictionOffset * kApplied;
+		appliedPosition = params.position;
+		applied = true;
 	}
 	else {
 		forceMagLast = threshold = firstApproach = 0.0f;
+		applied = false;
 	}
+
+	return applied;
 }
 
 bool PointToPointBreakConnector::getBroken()

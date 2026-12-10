@@ -205,6 +205,7 @@ set(OPENRBX_APP_SOURCES
   Client/App/v8world/ClumpStage2.cpp
   Client/App/v8world/ContactManager.cpp
   Client/App/v8world/Contact.cpp
+  Client/App/v8world/ContactPairMap.cpp
   Client/App/v8world/Controller.cpp
   Client/App/v8world/Edge.cpp
   Client/App/v8world/IMoving.cpp
@@ -230,6 +231,7 @@ set(OPENRBX_APP_SOURCES
   Client/App/util/Timer.cpp
   Client/App/util/Units.cpp
   Client/App/util/UserInputBase.cpp
+  Client/App/util/WorkerPool.cpp
   Client/App/humanoid/Balancing.cpp
   Client/App/humanoid/FallingDown.cpp
   Client/App/humanoid/Flying.cpp

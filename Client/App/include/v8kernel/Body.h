@@ -120,6 +120,9 @@ public:
 		return stateIndex;
 	}
 
+	bool hasCurrentPV() const { return parent == nullptr || stateIndex == root->stateIndex; }
+	void updateBranchPV() const;
+
 	const CoordinateFrame& getCoordinateFrame() const
 	{
 		updatePV();

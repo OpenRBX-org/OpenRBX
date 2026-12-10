@@ -15,11 +15,30 @@
 
 namespace RBX {
 
-SleepInfo::SleepInfo() : state(Sim::WAKE_PENDING), sleepCount(0)
+SleepInfo::SleepInfo() : state(Sim::WAKE_PENDING), sleepCount(0), stepIndex(-1)
 {
 }
 
 SleepInfo::~SleepInfo() = default;
+
+std::atomic<unsigned long long> Assembly::treeVersion(1);
+
+const std::vector<Primitive*>& Assembly::getAssemblyPrimitives()
+{
+	unsigned long long version = treeVersion.load(std::memory_order_relaxed);
+
+	if (assemblyPrimitivesVersion != version) {
+		assemblyPrimitives.clear();
+
+		for (PrimIterator it = assemblyPrimBegin(); it != assemblyPrimEnd(); ++it) {
+			assemblyPrimitives.push_back(*it);
+		}
+
+		assemblyPrimitivesVersion = version;
+	}
+
+	return assemblyPrimitives;
+}
 
 PrimIterator Assembly::assemblyPrimBegin() const
 {
@@ -143,8 +162,8 @@ bool Assembly::computeCanSleep() const
 
 void Assembly::notifyMoved()
 {
-	for (PrimIterator it = PrimIterator::begin(rootPrimitive, PrimIterator::IN_ASSEMBLY); *it != nullptr; ++it) {
-		(*it)->getOwner()->notifyMoved();
+	for (Primitive* primitive : getAssemblyPrimitives()) {
+		primitive->getOwner()->notifyMoved();
 	}
 }
 
@@ -174,6 +193,8 @@ void Assembly::addRigidChild(Primitive* parent, RigidJoint* r, Primitive* child)
 	child->setClumpDepth(parent->getClumpDepth() + 1);
 	child->getBody()->setParent(parent->getBody());
 	child->getBody()->setMeInParent(r->getChildInParent(parent, child));
+
+	onTreeChanged();
 
 	clump->onPrimitivesChanged();
 }
@@ -263,7 +284,7 @@ void Assembly::onPrimitiveCanSleepChanged(Primitive* p)
 }
 
 Assembly::Assembly(Primitive* root)
-	: sleepInfo(nullptr), rootPrimitive(root), parent(nullptr), mechanism(nullptr),
+	: sleepInfo(nullptr), rootPrimitive(root), parent(nullptr), assemblyPrimitivesVersion(0), mechanism(nullptr),
 	  maxRadius(this, &Assembly::computeMaxRadius), canSleep(this, &Assembly::computeCanSleep)
 {
 	root->setClump(static_cast<Clump*>(this));
@@ -277,8 +298,8 @@ void Assembly::addChild(Assembly* child)
 
 Assembly::~Assembly()
 {
-	for (PrimIterator it = PrimIterator::begin(rootPrimitive, PrimIterator::IN_CLUMP); *it != nullptr; ++it) {
-		Primitive* primitive = *it;
+	while (primitives.size() > 0) {
+		Primitive* primitive = primitives[primitives.size() - 1];
 
 		primitive->setClump(nullptr);
 		primitive->setClumpDepth(-1);
@@ -310,6 +331,7 @@ void Assembly::setParent(Assembly* newParent)
 		}
 
 		onPrimitivesChanged();
+		onTreeChanged();
 	}
 }
 
@@ -321,6 +343,8 @@ void Assembly::addMotorChild(Primitive* parent, MotorJoint* m, Primitive* child)
 	child->getClump()->setParent(clump);
 	child->getBody()->setParent(parent->getBody());
 	child->getBody()->setMeInParent(m->resetLink());
+
+	onTreeChanged();
 }
 
 void Assembly::addGroundChild(Primitive* p)
@@ -330,6 +354,8 @@ void Assembly::addGroundChild(Primitive* p)
 	p->setClumpDepth(1);
 	p->getBody()->setParent(nullptr);
 	clump->setParent(nullptr);
+
+	onTreeChanged();
 }
 
 } // namespace RBX

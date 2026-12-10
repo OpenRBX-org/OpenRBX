@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 namespace RBX {
 
@@ -206,18 +207,29 @@ void TreeStage::dirtyAssembly(Assembly* a)
 
 void TreeStage::insertEdge(Edge* e)
 {
-	if (!e->getInEdgeList()) {
-		edges.insert(e);
+	if (e->getEdgeListIndex() == -1) {
+		e->setEdgeListIndex((int) edges.size());
+		edges.push_back(e);
+		edgesSorted = false;
 		dirty = true;
-		e->setInEdgeList(true);
 	}
 }
 
 void TreeStage::eraseEdge(Edge* e)
 {
-	if (e->getInEdgeList()) {
-		edges.erase(e);
-		e->setInEdgeList(false);
+	int index = e->getEdgeListIndex();
+
+	if (index != -1) {
+		Edge* last = edges.back();
+
+		if (last != e) {
+			edges[index] = last;
+			last->setEdgeListIndex(index);
+			edgesSorted = false;
+		}
+
+		edges.pop_back();
+		e->setEdgeListIndex(-1);
 	}
 }
 
@@ -340,12 +352,21 @@ void TreeStage::process()
 		assemblies.clear();
 
 		while (edges.size() != 0) {
-			std::set<Edge*>::iterator eIt = edges.begin();
+			if (!edgesSorted) {
+				std::sort(edges.begin(), edges.end(), std::greater<Edge*>());
 
-			cleanEdge(*eIt);
+				for (int i = 0; i < (int) edges.size(); i++) {
+					edges[i]->setEdgeListIndex(i);
+				}
 
-			(*eIt)->setInEdgeList(false);
-			edges.erase(eIt);
+				edgesSorted = true;
+			}
+
+			Edge* e = edges.back();
+
+			cleanEdge(e);
+
+			eraseEdge(e);
 		}
 
 		dirty = false;
@@ -449,7 +470,7 @@ void TreeStage::destroyAssembly(Assembly* a)
 }
 
 TreeStage::TreeStage(IStage* upstream, World* world)
-	: IWorldStage(upstream, new AssemblyStage(this, world), world), maxTreeDepth(0), dirty(false)
+	: IWorldStage(upstream, new AssemblyStage(this, world), world), maxTreeDepth(0), dirty(false), edgesSorted(true)
 {
 }
 
