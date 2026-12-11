@@ -20,13 +20,6 @@ if errorlevel 1 (
     goto :fail
 )
 
-perl -e "exit($^O ne 'MSWin32')" >nul 2>nul
-if errorlevel 1 (
-    echo Strawberry Perl is required to build OpenSSL but was not found on PATH.
-    echo Install it from https://strawberryperl.com/ and rerun Setup.bat.
-    goto :fail
-)
-
 cmake --preset windows %*
 if errorlevel 1 goto :fail
 cmake --build --preset windows

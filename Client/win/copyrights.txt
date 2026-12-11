@@ -344,9 +344,17 @@ domain.
 ------------------
 
 
-This program uses OpenSSL (https://www.openssl.org), Copyright (c) 1998-2026 The
-OpenSSL Project Authors, under the terms of the Apache License, version 2.0
-(https://www.apache.org/licenses/LICENSE-2.0).
+This program uses Mbed TLS (https://www.trustedfirmware.org/projects/mbed-tls),
+Copyright The Mbed TLS Contributors, under the terms of the Apache License,
+version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+
+------------------
+
+
+This program includes the Mozilla CA certificate list
+(https://curl.se/docs/caextract.html) under the terms of the Mozilla Public
+License, version 2.0 (https://www.mozilla.org/MPL/2.0/).
 
 
 ------------------

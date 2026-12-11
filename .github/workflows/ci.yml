@@ -61,10 +61,10 @@ jobs:
         with:
           path: |
             build/3rdparty/qtbase-build/install
-            build/3rdparty/openssl-build/install
+            build/3rdparty/mbedtls-build/install
             build/3rdparty/curl-build/install
             build/3rdparty/mesa-build/install
-          key: thirdparty-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**', '3rdparty/mesa/**', '3rdparty/meson/**', '3rdparty/mako/**', '3rdparty/markupsafe/**', '3rdparty/packaging/**', '3rdparty/pyyaml/**', '3rdparty/winflexbison/**') }}
+          key: thirdparty-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/mbedtls/**', '3rdparty/curl/**', '3rdparty/mesa/**', '3rdparty/meson/**', '3rdparty/mako/**', '3rdparty/markupsafe/**', '3rdparty/packaging/**', '3rdparty/pyyaml/**', '3rdparty/winflexbison/**') }}
 
       - name: Build
         if: ${{ !matrix.clang-tidy }}
@@ -119,9 +119,9 @@ jobs:
         with:
           path: |
             build/3rdparty/qtbase-build/install
-            build/3rdparty/openssl-build/install
+            build/3rdparty/mbedtls-build/install
             build/3rdparty/curl-build/install
-          key: thirdparty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/openssl/**', '3rdparty/curl/**') }}
+          key: thirdparty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('3rdparty/CMakeLists.txt', '3rdparty/qtbase/**', '3rdparty/qt5compat/**', '3rdparty/mbedtls/**', '3rdparty/curl/**') }}
 
       - name: Build
         env:

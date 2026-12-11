@@ -21,7 +21,7 @@ The client and the RBXGS web service build for Windows and Linux. Other platform
 
 | Platform | Setup | Notes |
 |----------|-------|-------|
-| Windows (x64) | `Setup.bat` | Needs Visual Studio 2022 or later, Python and Strawberry Perl. |
+| Windows (x64) | `Setup.bat` | Needs Visual Studio 2022 or later and Python. |
 | Linux (x64) | `./Setup.sh` | Installs its dependencies with apt or dnf. Tested on Ubuntu 24.04 and Fedora 45. |
 | Linux (ARM64) | `./Setup.sh` | Same dependencies as Linux (x64). Built on Ubuntu 24.04. |
 
@@ -30,7 +30,6 @@ The client and the RBXGS web service build for Windows and Linux. Other platform
 * [Git](https://git-scm.com/downloads)
 * [Visual Studio](https://visualstudio.microsoft.com/) 2022 or later with the Desktop development with C++ workload
 * [Python](https://www.python.org/downloads/) 3.10 or later, used to build Mesa
-* [Strawberry Perl](https://strawberryperl.com/), used to build OpenSSL
 
 #### Prerequisites (Linux)
 

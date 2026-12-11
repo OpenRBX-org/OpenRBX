@@ -17,9 +17,6 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <filesystem>
-#include <system_error>
 #endif
 
 class HttpRequest_source
@@ -488,11 +485,6 @@ void setSystemProxy(CURL* curl, const std::string& scheme)
 	curl_easy_setopt(curl, CURLOPT_NOPROXY, bypass.c_str());
 }
 
-void setCertificates(CURL* curl)
-{
-	curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_NATIVE_CA));
-}
-
 #else
 
 bool readSkipTrustCheck()
@@ -500,39 +492,22 @@ bool readSkipTrustCheck()
 	return false;
 }
 
-const char* findCertificateBundle()
-{
-	static const char* const bundles[] = {
-		"/etc/pki/tls/certs/ca-bundle.crt",
-		"/etc/ssl/certs/ca-certificates.crt",
-		"/etc/ssl/ca-bundle.pem",
-		"/etc/pki/tls/cacert.pem",
-		"/etc/ssl/cert.pem",
-	};
-
-	for (const char* bundle : bundles) {
-		std::error_code error;
-		if (std::filesystem::is_regular_file(bundle, error)) {
-			return bundle;
-		}
-	}
-
-	return nullptr;
-}
-
 void setSystemProxy(CURL*, const std::string&)
 {
 }
 
+#endif
+
+const unsigned char certificates[] = {
+#include "cacert.inc"
+	0
+};
+
 void setCertificates(CURL* curl)
 {
-	static const char* const certificateBundle = findCertificateBundle();
-	if (certificateBundle) {
-		curl_easy_setopt(curl, CURLOPT_CAINFO, certificateBundle);
-	}
+	curl_blob blob = {const_cast<unsigned char*>(certificates), sizeof(certificates), CURL_BLOB_NOCOPY};
+	curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &blob);
 }
-
-#endif
 
 CURL* threadHandle()
 {
@@ -713,9 +688,9 @@ static void httpGetPost(
 
 	const CURLcode result = curl_easy_perform(curl);
 	if (result != CURLE_OK) {
-		throw std::runtime_error(
-			G3D::format("HTTP request failed for %s, %s", url.c_str(), *error ? error : curl_easy_strerror(result))
-		);
+		std::string message = *error ? error : curl_easy_strerror(result);
+		trim(message);
+		throw std::runtime_error(G3D::format("HTTP request failed for %s, %s", url.c_str(), message.c_str()));
 	}
 
 	long statusCode = 0;

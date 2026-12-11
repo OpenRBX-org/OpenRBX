@@ -12,32 +12,29 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <istream>
+#include <mbedtls/threading.h>
+#include <mutex>
+#include <new>
+#include <psa/crypto.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 
 #ifdef _WIN32
-#include <wincrypt.h>
 #include <windows.h>
-#else
-#include <openssl/evp.h>
 #endif
 
 namespace RBX {
 
 class MD5HasherImpl : public MD5Hasher
 {
-#ifdef _WIN32
-	HCRYPTPROV hProv;
-	HCRYPTHASH hHash;
-#else
-	EVP_MD_CTX* context;
-#endif
+	psa_hash_operation_t operation;
 	std::string result;
 
 public:
@@ -110,114 +107,93 @@ std::string MD5Hasher::convertToLegacyHash(std::string hash)
 	return result;
 }
 
-#ifdef _WIN32
-
-MD5HasherImpl::MD5HasherImpl() : hProv(0), hHash(0)
+static const struct ThreadingRegistrator
 {
-	if (!CryptAcquireContext(&hProv, nullptr, nullptr, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
-		StandardOut::singleton()->print(
-			MESSAGE_ERROR, "Error during CryptAcquireContext. GetLastError = %d", GetLastError()
+	ThreadingRegistrator()
+	{
+		mbedtls_threading_set_alt(
+			[](mbedtls_platform_mutex_t* mutex) {
+				*mutex = new (std::nothrow) std::mutex;
+				return *mutex ? 0 : MBEDTLS_ERR_THREADING_USAGE_ERROR;
+			},
+			[](mbedtls_platform_mutex_t* mutex) { delete static_cast<std::mutex*>(*mutex); },
+			[](mbedtls_platform_mutex_t* mutex) {
+				static_cast<std::mutex*>(*mutex)->lock();
+				return 0;
+			},
+			[](mbedtls_platform_mutex_t* mutex) {
+				static_cast<std::mutex*>(*mutex)->unlock();
+				return 0;
+			},
+			[](mbedtls_platform_condition_variable_t* condition) {
+				*condition = new (std::nothrow) std::condition_variable_any;
+				return *condition ? 0 : MBEDTLS_ERR_THREADING_USAGE_ERROR;
+			},
+			[](mbedtls_platform_condition_variable_t* condition) {
+				delete static_cast<std::condition_variable_any*>(*condition);
+			},
+			[](mbedtls_platform_condition_variable_t* condition) {
+				static_cast<std::condition_variable_any*>(*condition)->notify_one();
+				return 0;
+			},
+			[](mbedtls_platform_condition_variable_t* condition) {
+				static_cast<std::condition_variable_any*>(*condition)->notify_all();
+				return 0;
+			},
+			[](mbedtls_platform_condition_variable_t* condition, mbedtls_platform_mutex_t* mutex) {
+				static_cast<std::condition_variable_any*>(*condition)->wait(*static_cast<std::mutex*>(*mutex));
+				return 0;
+			}
 		);
 	}
+} registerThreading;
 
-	if (!CryptCreateHash(hProv, CALG_MD5, 0, 0, &hHash)) {
-		StandardOut::singleton()->print(
-			MESSAGE_ERROR, "Error during CryptCreateHash. GetLastError = %d", GetLastError()
-		);
+MD5HasherImpl::MD5HasherImpl() : operation(psa_hash_operation_init())
+{
+	psa_status_t status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during psa_crypto_init. psa_status_t = %d", status);
+	}
+
+	status = psa_hash_setup(&operation, PSA_ALG_MD5);
+	if (status != PSA_SUCCESS) {
+		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during psa_hash_setup. psa_status_t = %d", status);
 	}
 }
 
 MD5HasherImpl::~MD5HasherImpl()
 {
-	if (hHash) {
-		CryptDestroyHash(hHash);
-	}
-
-	if (hProv) {
-		CryptReleaseContext(hProv, 0);
-	}
+	psa_hash_abort(&operation);
 }
 
 void MD5HasherImpl::addData(const std::string& data)
 {
-	if (!CryptHashData(hHash, (const BYTE*) data.c_str(), data.size(), 0)) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during CryptHashData. GetLastError = %d", GetLastError());
+	const psa_status_t status =
+		psa_hash_update(&operation, reinterpret_cast<const uint8_t*>(data.c_str()), data.size());
+	if (status != PSA_SUCCESS) {
+		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during psa_hash_update. psa_status_t = %d", status);
 	}
 }
 
 void MD5HasherImpl::addData(const char* data, unsigned int nBytes)
 {
-	if (!CryptHashData(hHash, (const BYTE*) data, nBytes, 0)) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during CryptHashData. GetLastError = %d", GetLastError());
+	const psa_status_t status = psa_hash_update(&operation, reinterpret_cast<const uint8_t*>(data), nBytes);
+	if (status != PSA_SUCCESS) {
+		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during psa_hash_update. psa_status_t = %d", status);
 	}
 }
 
 const char* MD5HasherImpl::c_str()
 {
 	if (result.size() == 0) {
-		DWORD hashLength;
-		DWORD foo = sizeof(DWORD);
-		if (!CryptGetHashParam(hHash, HP_HASHSIZE, (BYTE*) &hashLength, &foo, 0)) {
-			StandardOut::singleton()->print(
-				MESSAGE_ERROR, "Error during CryptGetHashParam. GetLastError = %d", GetLastError()
-			);
+		uint8_t hash[PSA_HASH_LENGTH(PSA_ALG_MD5)];
+		size_t hashLength = 0;
+		const psa_status_t status = psa_hash_finish(&operation, hash, sizeof(hash), &hashLength);
+		if (status != PSA_SUCCESS) {
+			StandardOut::singleton()->print(MESSAGE_ERROR, "Error during psa_hash_finish. psa_status_t = %d", status);
 		}
 
-		BYTE* hash = new BYTE[hashLength];
-		if (!CryptGetHashParam(hHash, HP_HASHVAL, hash, &hashLength, 0)) {
-			StandardOut::singleton()->print(
-				MESSAGE_ERROR, "Error during CryptGetHashParam. GetLastError = %d", GetLastError()
-			);
-		}
-
-		for (DWORD i = 0; i < hashLength; i++) {
-			char s[3];
-			std::snprintf(s, sizeof(s), "%02x", hash[i]);
-			result += s;
-		}
-
-		delete[] hash;
-	}
-
-	return result.c_str();
-}
-
-#else
-
-MD5HasherImpl::MD5HasherImpl() : context(EVP_MD_CTX_new())
-{
-	if (!context || !EVP_DigestInit_ex(context, EVP_md5(), nullptr)) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during EVP_DigestInit_ex");
-	}
-}
-
-MD5HasherImpl::~MD5HasherImpl()
-{
-	EVP_MD_CTX_free(context);
-}
-
-void MD5HasherImpl::addData(const std::string& data)
-{
-	addData(data.c_str(), data.size());
-}
-
-void MD5HasherImpl::addData(const char* data, unsigned int nBytes)
-{
-	if (!EVP_DigestUpdate(context, data, nBytes)) {
-		StandardOut::singleton()->print(MESSAGE_ERROR, "Error during EVP_DigestUpdate");
-	}
-}
-
-const char* MD5HasherImpl::c_str()
-{
-	if (result.size() == 0) {
-		unsigned char hash[EVP_MAX_MD_SIZE];
-		unsigned int hashLength = 0;
-		if (!EVP_DigestFinal_ex(context, hash, &hashLength)) {
-			StandardOut::singleton()->print(MESSAGE_ERROR, "Error during EVP_DigestFinal_ex");
-		}
-
-		for (unsigned int i = 0; i < hashLength; i++) {
+		for (size_t i = 0; i < hashLength; i++) {
 			char s[3];
 			std::snprintf(s, sizeof(s), "%02x", hash[i]);
 			result += s;
@@ -226,8 +202,6 @@ const char* MD5HasherImpl::c_str()
 
 	return result.c_str();
 }
-
-#endif
 
 void MD5HasherImpl::addData(std::istream& data)
 {

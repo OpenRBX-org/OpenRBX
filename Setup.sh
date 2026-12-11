@@ -2,7 +2,7 @@
 set -e
 cd -- "$(dirname -- "$0")"
 
-APT_PACKAGES="git cmake ninja-build make perl g++-14 libgl-dev libx11-dev libxext-dev libxrandr-dev
+APT_PACKAGES="git cmake ninja-build g++-14 libgl-dev libx11-dev libxext-dev libxrandr-dev
   libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libxt-dev libxaw7-dev libxxf86vm-dev
   libx11-xcb-dev libxcb1-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev
   libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev
@@ -10,7 +10,7 @@ APT_PACKAGES="git cmake ninja-build make perl g++-14 libgl-dev libx11-dev libxex
   libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev libcups2-dev
   libpipewire-0.3-dev libpulse-dev libasound2-dev libegl-dev libopengl-dev"
 
-DNF_PACKAGES="git cmake ninja-build make perl gcc-c++ libglvnd-devel libX11-devel libXext-devel
+DNF_PACKAGES="git cmake ninja-build gcc-c++ libglvnd-devel libX11-devel libXext-devel
   libXrandr-devel libXcursor-devel libXi-devel libXfixes-devel libXScrnSaver-devel libXtst-devel
   libXt-devel libXaw-devel libXxf86vm-devel libxcb-devel xcb-util-cursor-devel xcb-util-wm-devel
   xcb-util-image-devel xcb-util-keysyms-devel xcb-util-renderutil-devel xcb-util-devel

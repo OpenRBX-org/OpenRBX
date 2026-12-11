@@ -796,46 +796,47 @@ endforeach()
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 add_subdirectory(SDL3 EXCLUDE_FROM_ALL)
 
-find_package(Perl REQUIRED)
+set(OPENRBX_MBEDTLS_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/mbedtls-build")
+set(OPENRBX_MBEDTLS_PREFIX "${OPENRBX_MBEDTLS_BINARY_DIR}/install")
+set(OPENRBX_CURL_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/curl-build")
+set(OPENRBX_CURL_PREFIX "${OPENRBX_CURL_BINARY_DIR}/install")
 
-set(OPENRBX_OPENSSL_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/openssl-build")
-set(OPENRBX_OPENSSL_PREFIX "${OPENRBX_OPENSSL_BINARY_DIR}/install")
-if (NOT WIN32)
-  set(ENV{PKG_CONFIG_PATH} "${OPENRBX_OPENSSL_PREFIX}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
-endif()
-
-if (NOT EXISTS "${OPENRBX_OPENSSL_PREFIX}/include/openssl/ssl.h")
-  message(STATUS "Building OpenSSL in ${OPENRBX_OPENSSL_BINARY_DIR}")
-  if (WIN32)
-    set(OPENRBX_OPENSSL_TARGET VC-WIN64A no-asm)
-    set(OPENRBX_OPENSSL_MAKE nmake)
-  else()
-    cmake_host_system_information(RESULT OPENRBX_JOBS QUERY NUMBER_OF_LOGICAL_CORES)
-    set(OPENRBX_OPENSSL_TARGET)
-    set(OPENRBX_OPENSSL_MAKE make -j${OPENRBX_JOBS})
-  endif()
-  file(MAKE_DIRECTORY "${OPENRBX_OPENSSL_BINARY_DIR}")
+if (NOT EXISTS "${OPENRBX_MBEDTLS_PREFIX}/lib/cmake/MbedTLS/MbedTLSConfig.cmake")
+  message(STATUS "Building Mbed TLS in ${OPENRBX_MBEDTLS_BINARY_DIR}")
+  file(WRITE "${OPENRBX_MBEDTLS_PREFIX}/include/crypto_user_config.h"
+    "#define MBEDTLS_THREADING_C\n"
+    "#define MBEDTLS_THREADING_ALT\n"
+  )
+  file(WRITE "${OPENRBX_MBEDTLS_PREFIX}/include/threading_alt.h"
+    "typedef void *mbedtls_platform_mutex_t;\n"
+    "typedef void *mbedtls_platform_condition_variable_t;\n"
+  )
   execute_process(
-    COMMAND "${PERL_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/openssl/Configure" ${OPENRBX_OPENSSL_TARGET}
-            no-shared no-tests no-docs no-apps "--prefix=${OPENRBX_OPENSSL_PREFIX}" --libdir=lib
-    WORKING_DIRECTORY "${OPENRBX_OPENSSL_BINARY_DIR}"
+    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls" -B "${OPENRBX_MBEDTLS_BINARY_DIR}" -G Ninja
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_INSTALL_PREFIX=${OPENRBX_MBEDTLS_PREFIX}
+            -DCMAKE_INSTALL_LIBDIR=lib
+            -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+            -DCMAKE_C_STANDARD_INCLUDE_DIRECTORIES=${OPENRBX_MBEDTLS_PREFIX}/include
+            -DENABLE_PROGRAMS=OFF
+            -DENABLE_TESTING=OFF
+            -DMBEDTLS_FATAL_WARNINGS=OFF
+            -DTF_PSA_CRYPTO_USER_CONFIG_FILE=${OPENRBX_MBEDTLS_PREFIX}/include/crypto_user_config.h
     RESULT_VARIABLE result
   )
   if (NOT result EQUAL 0)
-    message(FATAL_ERROR "OpenSSL configure failed")
+    message(FATAL_ERROR "Mbed TLS configure failed")
   endif()
-  execute_process(COMMAND ${OPENRBX_OPENSSL_MAKE} build_libs WORKING_DIRECTORY "${OPENRBX_OPENSSL_BINARY_DIR}" RESULT_VARIABLE result)
+  execute_process(COMMAND "${CMAKE_COMMAND}" --build "${OPENRBX_MBEDTLS_BINARY_DIR}" RESULT_VARIABLE result)
   if (NOT result EQUAL 0)
-    message(FATAL_ERROR "OpenSSL build failed")
+    message(FATAL_ERROR "Mbed TLS build failed")
   endif()
-  execute_process(COMMAND ${OPENRBX_OPENSSL_MAKE} install_dev WORKING_DIRECTORY "${OPENRBX_OPENSSL_BINARY_DIR}" RESULT_VARIABLE result)
+  execute_process(COMMAND "${CMAKE_COMMAND}" --install "${OPENRBX_MBEDTLS_BINARY_DIR}" RESULT_VARIABLE result)
   if (NOT result EQUAL 0)
-    message(FATAL_ERROR "OpenSSL install failed")
+    message(FATAL_ERROR "Mbed TLS install failed")
   endif()
+  file(REMOVE_RECURSE "${OPENRBX_CURL_BINARY_DIR}")
 endif()
-
-set(OPENRBX_CURL_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/curl-build")
-set(OPENRBX_CURL_PREFIX "${OPENRBX_CURL_BINARY_DIR}/install")
 
 if (NOT EXISTS "${OPENRBX_CURL_PREFIX}/lib/cmake/CURL/CURLConfig.cmake")
   message(STATUS "Building curl in ${OPENRBX_CURL_BINARY_DIR}")
@@ -855,9 +856,9 @@ if (NOT EXISTS "${OPENRBX_CURL_PREFIX}/lib/cmake/CURL/CURLConfig.cmake")
             -DBUILD_MISC_DOCS=OFF
             -DENABLE_CURL_MANUAL=OFF
             -DCURL_USE_PKGCONFIG=OFF
-            -DCURL_USE_OPENSSL=ON
-            -DOPENSSL_ROOT_DIR=${OPENRBX_OPENSSL_PREFIX}
-            -DOPENSSL_USE_STATIC_LIBS=ON
+            -DCURL_USE_CMAKECONFIG=ON
+            -DCURL_USE_MBEDTLS=ON
+            -DMbedTLS_DIR=${OPENRBX_MBEDTLS_PREFIX}/lib/cmake/MbedTLS
             -DCURL_CA_BUNDLE=none
             -DCURL_CA_PATH=none
             -DCURL_ZLIB=OFF
@@ -884,11 +885,17 @@ if (NOT EXISTS "${OPENRBX_CURL_PREFIX}/lib/cmake/CURL/CURLConfig.cmake")
 endif()
 
 set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL ON)
-set(OPENSSL_ROOT_DIR "${OPENRBX_OPENSSL_PREFIX}")
-set(OPENSSL_USE_STATIC_LIBS ON)
-find_package(OpenSSL REQUIRED)
+find_package(MbedTLS REQUIRED CONFIG PATHS "${OPENRBX_MBEDTLS_PREFIX}" NO_DEFAULT_PATH)
 find_package(CURL REQUIRED CONFIG PATHS "${OPENRBX_CURL_PREFIX}" NO_DEFAULT_PATH)
 set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL OFF)
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cacert/cacert.pem" OPENRBX_CACERT HEX)
+string(REGEX REPLACE "(..)" "0x\\1," OPENRBX_CACERT "${OPENRBX_CACERT}")
+string(REPLACE "0x0a," "0x0a,\n" OPENRBX_CACERT "${OPENRBX_CACERT}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cacert/cacert.inc" CONTENT "${OPENRBX_CACERT}" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cacert/cacert.pem")
+add_library(cacert INTERFACE)
+target_include_directories(cacert INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/cacert")
 
 if (NOT WIN32)
   set(OPENRBX_OGRE_LINUX_DEFINITIONS NDEBUG OGRE_GUI_GLX ZZIP_OMIT_CONFIG_H _LARGEFILE64_SOURCE XTSTRINGDEFINES)
