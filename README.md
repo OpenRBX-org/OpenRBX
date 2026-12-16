@@ -15,15 +15,15 @@ OpenRBX is a source port of Roblox from December 2007, both the client and the s
 
 <img width="2559" height="1390" alt="Screenshot 2026-12-13 145626" src="https://github.com/user-attachments/assets/0f1dacd1-b3df-48af-a2d7-14dc2ec23748" />
 
-If you just want to play or host a server, you don't have to build anything, you can simply download one of the builds below. This repository is for building OpenRBX from source, for those who want to work on it.
+If you just want to play or host a server, grab one of the builds below. You only have to compile it yourself if you want to work on it.
 
 ## Getting OpenRBX
 
 ### Download
 
-Builds of the main branch are on the [releases page](https://github.com/OpenRBX-org/OpenRBX/releases/tag/continuous). There are three packages: the Player, the Studio and the Server.
+Builds of the Player, the Studio and the Server are on the [releases page](https://github.com/OpenRBX-org/OpenRBX/releases/tag/continuous).
 
-Keep in mind that none of them include the game's `content` folder, because we can't ship Roblox's assets. You have to copy it from a 2007 Roblox client yourself, the [wiki](https://openrbx.com/wiki/) explains where it goes and how to set everything up.
+Keep in mind that none of them include the `content` folder, because we can't ship Roblox's assets. You have to copy it from a 2007 Roblox client, see the [wiki](https://openrbx.com/wiki/) for more information.
 
 ### Compiling from Source
 
@@ -45,7 +45,7 @@ Keep in mind that none of them include the game's `content` folder, because we c
 * Git
 * `sudo` rights
 
-`Setup.sh` installs all other packages with `apt` or `dnf`. If your distro uses something else, you need to install the packages listed in `Setup.sh` on your own.
+`Setup.sh` installs everything else with `apt` or `dnf`. On other distros you have to install the packages listed in it yourself.
 
 #### Building
 
@@ -54,34 +54,32 @@ Keep in mind that none of them include the game's `content` folder, because we c
 git clone https://github.com/OpenRBX-org/OpenRBX.git
 ```
 
-Once you've cloned the repo, simply run `Setup.bat` on Windows or `./Setup.sh` on Linux. It will configure and build everything, and you can run it again whenever you need to rebuild.
+Then run `Setup.bat` on Windows or `./Setup.sh` on Linux. It configures and builds everything, and you run it again whenever you need to rebuild.
 
-The Player (`OpenRBXPlayer`), the Studio (`OpenRBXStudio`) and the server (`WebService`) can be run from the `build` folder. Just like with the downloads, you need to put a `content` folder next to them first.
+`OpenRBXPlayer`, `OpenRBXStudio` and `WebService` end up in the `build` folder. Just like the downloads, they need a `content` folder next to them.
 
-If you need to change any CMake options, you can pass them to the setup script, for example `Setup.bat -DCMAKE_BUILD_TYPE=Debug`.
+CMake options can be passed to the setup script, for example `Setup.bat -DCMAKE_BUILD_TYPE=Debug`.
 
 #### Building for Web
 
-There is no setup script for the web build. You need the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) active in your shell (we use 7.0.5), and also CMake, Ninja and GCC, because the shader compiler still has to be built for your own machine.
+There's no setup script for the web build. You need the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) active in your shell (we use 7.0.5), plus CMake, Ninja and GCC, because the shader compiler still has to be built for your own machine.
 
 ```sh
 emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web --target player
 ```
 
-This will give you `OpenRBXPlayer.html` in `build-web`, along with a few files that it loads. Please note that it won't work if you just open this file in a browser, it has to come from a web server that sends the `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers. `emrun` does this, so you can use it for testing:
+This gives you `OpenRBXPlayer.html` in `build-web`. Please note that opening it straight from disk won't work, it has to come from a web server that sends the `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers. `emrun` does this:
 
 ```sh
 emrun build-web/OpenRBXPlayer.html
 ```
 
-The page will ask you for the `content` folder when it opens. If you'd like to package it into your build instead, add `-DOPENRBX_WEB_CONTENT=path/to/content` to the first command.
+The page asks for the `content` folder when it opens. To package it into the build instead, add `-DOPENRBX_WEB_CONTENT=path/to/content` to the first command.
 
 ## Contributing
 
-If you would like to contribute, please see the [contributing guide](CONTRIBUTING.md).
-
-If you want to report bugs or request new features, see [issues](https://github.com/OpenRBX-org/OpenRBX/issues).
+See the [contributing guide](CONTRIBUTING.md). Bugs and feature requests go to [issues](https://github.com/OpenRBX-org/OpenRBX/issues).
 
 ## License
 
