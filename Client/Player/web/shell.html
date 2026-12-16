@@ -80,7 +80,7 @@ folder.addEventListener('change', async () => {
 });
 var Module = {
 	canvas: document.getElementById('canvas'),
-	arguments: new URLSearchParams(location.search).getAll('arg'),
+	arguments: ['-BaseUrl', location.origin, ...new URLSearchParams(location.search).getAll('arg')],
 	websocket: {url: location.protocol === 'https:' ? 'wss://' : 'ws://', subprotocol: null},
 	preRun: [() => {
 		Module.addRunDependency('content');

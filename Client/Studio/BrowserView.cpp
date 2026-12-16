@@ -205,9 +205,12 @@ std::shared_ptr<CExternal> CBrowserView::OnGetExternal()
 
 void CBrowserView::OnBeforeNavigate2(const std::string& url, const std::string& targetFrameName, bool* cancel)
 {
-	CHtmlView::OnBeforeNavigate2(url, targetFrameName, cancel);
-	if (*cancel) {
-		return;
+	const bool site = targetFrameName.empty() ? RBX::Http::isSitePage(url.c_str()) : GetUntrusted();
+	if (!site) {
+		CHtmlView::OnBeforeNavigate2(url, targetFrameName, cancel);
+		if (*cancel) {
+			return;
+		}
 	}
 
 	if (!targetFrameName.empty()) {
@@ -216,7 +219,9 @@ void CBrowserView::OnBeforeNavigate2(const std::string& url, const std::string& 
 			m_popupUrls.pop_front();
 		}
 	}
-	else if (url != "about:blank" && !RBX::Http::isScript(url.c_str()) && !RBX::Http::isRobloxSite(url.c_str())) {
+	else if (
+		!site && url != "about:blank" && !RBX::Http::isScript(url.c_str()) && !RBX::Http::isRobloxSite(url.c_str())
+	) {
 		Navigate(QString::fromStdString(url), QStringLiteral("_blank"));
 		*cancel = true;
 	}

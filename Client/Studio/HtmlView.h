@@ -26,6 +26,7 @@ public:
 	void Refresh();
 	void Stop();
 	bool GetBusy() const { return m_browser.busy(); }
+	bool GetUntrusted() const { return m_browser.untrusted(); }
 	QString GetLocationURL() const { return QString::fromStdString(m_browser.locationUrl()); }
 
 	QWidget* GetBrowserWindow() const { return m_host; }

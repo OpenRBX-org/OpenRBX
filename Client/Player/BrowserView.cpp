@@ -52,6 +52,10 @@ std::shared_ptr<CExternal> CBrowserView::OnGetExternal()
 
 void CBrowserView::OnBeforeNavigate2(const std::string& url, const std::string& targetFrameName, bool* cancel)
 {
+	if (targetFrameName.empty() ? RBX::Http::isSitePage(url.c_str()) : m_browser.untrusted()) {
+		return;
+	}
+
 	CHtmlView::OnBeforeNavigate2(url, targetFrameName, cancel);
 	if (*cancel) {
 		return;

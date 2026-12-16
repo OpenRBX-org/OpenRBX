@@ -78,6 +78,7 @@ public:
 	void setFocused(bool focused);
 	bool focused() const { return m_focused; }
 	bool busy() const { return m_busy; }
+	bool untrusted() const { return m_untrusted; }
 	const std::string& locationUrl() const { return m_locationUrl; }
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -97,6 +98,8 @@ private:
 	struct Engine;
 
 	std::string bridgeInitScript() const;
+	bool beforeNavigate(const std::string& url, bool nested);
+	bool launchPlayer(const std::string& url);
 	std::string OnBridgeRequest(const std::string& request);
 
 	Host& m_host;
@@ -110,6 +113,7 @@ private:
 	bool m_scriptsEnabled = true;
 	bool m_ready = false;
 	bool m_focused = false;
+	bool m_untrusted = false;
 };
 
 #endif // WEBBROWSER_H

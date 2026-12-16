@@ -766,6 +766,11 @@ bool Http::isJoinScript(const char* url)
 	return std::ranges::all_of(id, [](unsigned char c) { return std::isdigit(c); });
 }
 
+bool Http::isSitePage(const char* url)
+{
+	return std::string_view(url).starts_with("https://openrbx.com/");
+}
+
 static std::mutex trustCheckMutex;
 
 bool Http::trustCheck(const char* url)

@@ -7,6 +7,7 @@
 #include <SDL3/SDL_system.h>
 #include <algorithm>
 #include <cstdio>
+#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -31,6 +32,14 @@ static const char* const bridgeScript =
 	R"js((function () {
 	var bridge = "%BRIDGE%";
 	var systemColors = %COLORS%;
+	try {
+		if (!invoke({ kind: "trusted" })) {
+			return;
+		}
+	}
+	catch (error) {
+		return;
+	}
 	function invoke(request) {
 )js"
 #ifdef __EMSCRIPTEN__
@@ -254,7 +263,7 @@ struct WebBrowser::Engine
 		bool cancel = false;
 		queue().proxySync(thread(), [&cancel, id, url, nested]() {
 			if (WebBrowser* owner = find(id)) {
-				owner->m_host.OnBeforeNavigate2(url, nested ? "_frame" : std::string(), &cancel);
+				cancel = owner->beforeNavigate(url, nested);
 				if (!cancel && !nested) {
 					owner->m_busy = true;
 				}
@@ -390,11 +399,22 @@ struct WebBrowser::Engine
 		}
 
 		if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
-			WebKitURIRequest* request =
-				webkit_navigation_policy_decision_get_request(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+			WebKitURIRequest* request = webkit_navigation_action_get_request(
+				webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision))
+			);
 			owner->navigate(webkit_uri_request_get_uri(request), "_blank");
 			webkit_policy_decision_ignore(decision);
 			return TRUE;
+		}
+
+		if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+			WebKitURIRequest* request = webkit_navigation_action_get_request(
+				webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision))
+			);
+			if (owner->launchPlayer(webkit_uri_request_get_uri(request))) {
+				webkit_policy_decision_ignore(decision);
+				return TRUE;
+			}
 		}
 
 		if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
@@ -404,9 +424,7 @@ struct WebBrowser::Engine
 			}
 
 			WebKitURIRequest* request = webkit_response_policy_decision_get_request(response);
-			bool cancel = false;
-			owner->m_host.OnBeforeNavigate2(webkit_uri_request_get_uri(request), "_frame", &cancel);
-			if (cancel) {
+			if (owner->beforeNavigate(webkit_uri_request_get_uri(request), true)) {
 				webkit_policy_decision_ignore(decision);
 				return TRUE;
 			}
@@ -428,9 +446,7 @@ struct WebBrowser::Engine
 				return;
 			}
 
-			bool cancel = false;
-			owner->m_host.OnBeforeNavigate2(url, std::string(), &cancel);
-			if (cancel) {
+			if (owner->beforeNavigate(url, false)) {
 				webkit_web_view_stop_loading(view);
 			}
 			else {
@@ -571,6 +587,34 @@ void WebBrowser::Host::OnBeforeNavigate2(const std::string& url, const std::stri
 	if (!RBX::Http::trustCheck(url.c_str())) {
 		*cancel = true;
 	}
+}
+
+bool WebBrowser::beforeNavigate(const std::string& url, bool nested)
+{
+	if (launchPlayer(url)) {
+		return true;
+	}
+
+	bool cancel = false;
+	m_host.OnBeforeNavigate2(url, nested ? "_frame" : std::string(), &cancel);
+	if (!cancel && !RBX::Http::trustCheck(url.c_str())) {
+		m_untrusted = true;
+	}
+	return cancel;
+}
+
+bool WebBrowser::launchPlayer(const std::string& url)
+{
+	static const std::string_view scheme = "openrbx-player:";
+
+	if (!m_untrusted || !url.starts_with(scheme)) {
+		return false;
+	}
+
+	if (RBX::Http::isJoinScript(("https:" + url.substr(scheme.size())).c_str())) {
+		SDL_OpenURL(url.c_str());
+	}
+	return true;
 }
 
 void WebBrowser::activate(bool active)
@@ -733,6 +777,7 @@ void WebBrowser::destroy()
 	m_engine.reset();
 	m_ready = false;
 	m_focused = false;
+	m_untrusted = false;
 }
 
 void WebBrowser::setBounds(int x, int y, int width, int height)
@@ -813,6 +858,10 @@ std::string WebBrowser::OnBridgeRequest(const std::string& request)
 {
 	nlohmann::json call = nlohmann::json::parse(request, nullptr, false);
 	std::string kind = call.is_object() ? call.value("kind", std::string()) : std::string();
+	if (kind == "trusted") {
+		return m_untrusted ? "{\"value\":false}" : "{\"value\":true}";
+	}
+
 	if (kind == "event") {
 		std::string name = call.value("name", std::string());
 		nlohmann::json value = call.contains("value") ? call["value"] : nlohmann::json();
@@ -827,6 +876,10 @@ std::string WebBrowser::OnBridgeRequest(const std::string& request)
 		Host& host = m_host;
 		m_host.post([&host, result]() { host.OnWindowClosing(result); });
 		return "{\"value\":null}";
+	}
+
+	if (m_untrusted) {
+		return "{\"error\":\"window.external is not available\"}";
 	}
 
 	if (!m_externalObjects) {
@@ -890,9 +943,7 @@ bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 					return S_OK;
 				}
 
-				bool cancel = false;
-				m_host.OnBeforeNavigate2(url, std::string(), &cancel);
-				if (cancel) {
+				if (beforeNavigate(url, false)) {
 					args->put_Cancel(TRUE);
 				}
 				else {
@@ -908,9 +959,7 @@ bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 			[this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
 				LPWSTR uri;
 				args->get_Uri(&uri);
-				bool cancel = false;
-				m_host.OnBeforeNavigate2(fromWide(uri), "_frame", &cancel);
-				if (cancel) {
+				if (beforeNavigate(fromWide(uri), true)) {
 					args->put_Cancel(TRUE);
 				}
 				return S_OK;
@@ -1110,9 +1159,7 @@ void WebBrowser::navigate(const std::string& url, const std::string& targetFrame
 		return;
 	}
 #ifdef __EMSCRIPTEN__
-	bool cancel = false;
-	m_host.OnBeforeNavigate2(url, std::string(), &cancel);
-	if (!cancel) {
+	if (!beforeNavigate(url, false)) {
 		m_busy = true;
 		rbxBrowserNavigate(m_engine->id, strdup(url.c_str()));
 	}
