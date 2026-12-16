@@ -241,3 +241,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ./uploadtool/upload.sh Release/*
+
+      - name: Rebuild Website
+        env:
+          DEPLOY_HOOK: ${{ secrets.WEBSITE_DEPLOY_HOOK }}
+        run: |
+          curl -sSf -X POST "$DEPLOY_HOOK"
