@@ -76,7 +76,7 @@ Button toButton(Uint8 button)
 }
 
 #ifdef __EMSCRIPTEN__
-const int frameTitleHeight = 24;
+const int frameTitleHeight = 28;
 
 enum FrameEvent
 {

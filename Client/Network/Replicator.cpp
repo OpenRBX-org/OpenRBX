@@ -1696,11 +1696,9 @@ void Replicator::addTopReplicationContainer(Instance* instance, bool replicatePr
 
 void Replicator::onServiceProvider(const ServiceProvider* oldProvider, const ServiceProvider* newProvider)
 {
-	std::for_each(
-		replicationContainers.begin(),
-		replicationContainers.end(),
-		[](const std::pair<const Instance* const, ReplicationData>& pair) { closeReplicationItem(pair); }
-	);
+	for (const RepConts::value_type& pair : replicationContainers) {
+		closeReplicationItem(pair);
+	}
 	replicationContainers.clear();
 	pendingItems.clear();
 	topReplicationContainers.clear();

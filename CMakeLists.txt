@@ -905,15 +905,19 @@ elseif (EMSCRIPTEN)
   if (OPENRBX_WEB_CONTENT)
     target_link_options(player PRIVATE "SHELL:--preload-file \"${OPENRBX_WEB_CONTENT}@/content\"")
   endif()
-  add_custom_command(
-    OUTPUT "${PROJECT_BINARY_DIR}/OpenRBXPlayerService.js"
-    COMMAND "${CMAKE_COMMAND}" -E copy
-            "${PROJECT_SOURCE_DIR}/Client/Player/web/service.js"
-            "${PROJECT_BINARY_DIR}/OpenRBXPlayerService.js"
-    DEPENDS "${PROJECT_SOURCE_DIR}/Client/Player/web/service.js"
-    VERBATIM
-  )
-  target_sources(player PRIVATE "${PROJECT_BINARY_DIR}/OpenRBXPlayerService.js")
+  set(OPENRBX_WEB_SOURCES service.js Rubik.woff2 ComicNeue.woff2)
+  set(OPENRBX_WEB_OUTPUTS OpenRBXPlayerService.js OpenRBXPlayerRubik.woff2 OpenRBXPlayerComicNeue.woff2)
+  foreach(source output IN ZIP_LISTS OPENRBX_WEB_SOURCES OPENRBX_WEB_OUTPUTS)
+    add_custom_command(
+      OUTPUT "${PROJECT_BINARY_DIR}/${output}"
+      COMMAND "${CMAKE_COMMAND}" -E copy
+              "${PROJECT_SOURCE_DIR}/Client/Player/web/${source}"
+              "${PROJECT_BINARY_DIR}/${output}"
+      DEPENDS "${PROJECT_SOURCE_DIR}/Client/Player/web/${source}"
+      VERBATIM
+    )
+    target_sources(player PRIVATE "${PROJECT_BINARY_DIR}/${output}")
+  endforeach()
   set_property(TARGET player APPEND PROPERTY LINK_DEPENDS
     "${PROJECT_SOURCE_DIR}/Client/Common/WebBrowser.js"
     "${PROJECT_SOURCE_DIR}/Client/Platform/Window.js"
