@@ -766,6 +766,26 @@ bool Http::isJoinScript(const char* url)
 	return std::ranges::all_of(id, [](unsigned char c) { return std::isdigit(c); });
 }
 
+bool Http::isReportUrl(const char* url)
+{
+	static const std::string_view prefix = "https://openrbx.com/api/servers/";
+	static const std::string_view suffix = "/reports";
+
+	std::string_view id(url);
+	if (id == "https://openrbx.com/AbuseReport/InGameChat.aspx" ||
+		id == "https://openrbx.com/Error/ReportDialog.aspx" || id.starts_with("https://openrbx.com/Error/Dmp.ashx?")) {
+		return true;
+	}
+
+	if (id.size() <= prefix.size() + suffix.size() || !id.starts_with(prefix) || !id.ends_with(suffix)) {
+		return false;
+	}
+
+	id.remove_prefix(prefix.size());
+	id.remove_suffix(suffix.size());
+	return std::ranges::all_of(id, [](unsigned char c) { return std::isdigit(c); });
+}
+
 bool Http::isSitePage(const char* url)
 {
 	return std::string_view(url).starts_with("https://openrbx.com/");
@@ -800,6 +820,10 @@ bool Http::trustCheck(const char* url)
 	}
 
 	if (isJoinScript(url)) {
+		return true;
+	}
+
+	if (isReportUrl(url)) {
 		return true;
 	}
 

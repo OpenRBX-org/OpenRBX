@@ -1,6 +1,7 @@
 #include "Roblox.h"
 
 #include "AppSettings.h"
+#include "BrowserViewExternal.h"
 #include "CommandIds.h"
 #include "CommandLineInfo.h"
 #include "ErrorUploader.h"
@@ -137,6 +138,7 @@ void CRobloxApp::reportCrashes()
 		std::unique_ptr<CRobloxDHtmlDialog> dialog(
 			new CRobloxDHtmlDialog(*this, crashReportTemplateId, m_baseUrl + "/Error/ReportDialog.aspx")
 		);
+		dialog->setExternal(std::make_shared<CBrowserViewExternal>(*this, false));
 		if (dialog->createModal(mainWindow())) {
 			addFrame(std::move(dialog));
 		}

@@ -4,6 +4,7 @@
 #include "ActiveDocView.h"
 #include "AppSettings.h"
 #include "BrowserView.h"
+#include "BrowserViewExternal.h"
 #include "ChildFrm.h"
 #include "CommandIds.h"
 #include "DocView.h"
@@ -531,6 +532,7 @@ void CRobloxApp::reportCrashes()
 		switch (RBX::DebugSettings::singleton().getErrorReporting()) {
 		case RBX::DebugSettings::Prompt: {
 			CRobloxDHtmlDialog dialog(crashReportTemplateId, baseUrl() + "/Error/ReportDialog.aspx", nullptr);
+			dialog.setExternal(std::make_shared<CBrowserViewExternal>(*this, false));
 			dialog.DoModal();
 			break;
 		}
