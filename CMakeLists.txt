@@ -905,8 +905,8 @@ elseif (EMSCRIPTEN)
   if (OPENRBX_WEB_CONTENT)
     target_link_options(player PRIVATE "SHELL:--preload-file \"${OPENRBX_WEB_CONTENT}@/content\"")
   endif()
-  set(OPENRBX_WEB_SOURCES service.js Rubik.woff2 ComicNeue.woff2)
-  set(OPENRBX_WEB_OUTPUTS OpenRBXPlayerService.js OpenRBXPlayerRubik.woff2 OpenRBXPlayerComicNeue.woff2)
+  set(OPENRBX_WEB_SOURCES service.js ComicNeue.woff2)
+  set(OPENRBX_WEB_OUTPUTS OpenRBXPlayerService.js OpenRBXPlayerComicNeue.woff2)
   foreach(source output IN ZIP_LISTS OPENRBX_WEB_SOURCES OPENRBX_WEB_OUTPUTS)
     add_custom_command(
       OUTPUT "${PROJECT_BINARY_DIR}/${output}"

@@ -795,10 +795,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ------------------
 
 
-The web Player uses the Rubik (https://github.com/googlefonts/rubik) and Comic
-Neue (https://github.com/crozynski/comicneue) fonts under the following license:
+The web Player uses the Comic Neue (https://github.com/crozynski/comicneue) font
+under the following license:
 
-Copyright 2015 The Rubik Project Authors
 Copyright 2014 The Comic Neue Project Authors
 
 -----------------------------------------------------------
