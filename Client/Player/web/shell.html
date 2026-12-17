@@ -9,27 +9,25 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #rbx-window-0 { position: fixed; inset: 0; }
 #canvas { display: block; width: 100%; height: 100%; outline: none; }
-.rbx-frame { position: fixed; margin: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #172233; color: #e6ecf5; color-scheme: dark; box-shadow: 0 0 0 1px #05080d, 0 12px 32px rgb(0 0 0 / 0.7); }
-.rbx-frame-title { display: flex; align-items: center; box-sizing: border-box; contain: inline-size; padding-left: 10px; border-bottom: 1px solid #05080d; border-radius: 6px 6px 0 0; background: linear-gradient(#374c70, #273a5b 45%, #1e2f4a); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22); font: 700 16px/1 "Comic Neue", "Comic Sans MS", cursive; text-shadow: 0 1px 1px rgb(0 0 0 / 0.5); word-spacing: -0.12em; user-select: none; touch-action: none; }
+.rbx-frame { position: fixed; margin: 0; padding: 0; border: 0; overflow: hidden; background: #eee; color: #111; color-scheme: light; box-shadow: 0 0 0 1px #000; }
+.rbx-frame-title { display: flex; align-items: center; box-sizing: border-box; contain: inline-size; padding-left: 10px; border-bottom: 1px solid #000; background: #ccc; font: 700 16px/1 "Comic Neue", "Comic Sans MS", cursive; word-spacing: -0.12em; user-select: none; touch-action: none; }
 .rbx-frame-title span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rbx-frame-title button { align-self: stretch; width: 34px; padding: 0 0 4px; border: 0; border-left: 1px solid rgb(255 255 255 / 0.1); border-top-right-radius: 6px; background: none; color: inherit; font: 700 27px/20px "Comic Neue", "Comic Sans MS", cursive; text-shadow: inherit; cursor: pointer; }
-.rbx-frame-title button:hover { background: linear-gradient(#6f9dd4, #4d7dba 45%, #3b68a5); color: #fff; }
-.rbx-frame-title button:active { background: linear-gradient(#2a5088, #36619f); box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.45); }
-.rbx-frame-title button:focus-visible { outline: 2px solid #a9cdf3; outline-offset: -2px; }
+.rbx-frame-title button { align-self: stretch; width: 34px; padding: 0 0 3px; border: 0; border-left: 1px solid #999; background: none; color: inherit; font: 22px/1 Verdana, "DejaVu Sans", "Bitstream Vera Sans", Geneva, sans-serif; cursor: pointer; }
+.rbx-frame-title button:hover { background: #6e99c9; color: #fff; }
+.rbx-frame-title button:focus-visible { outline: 2px solid #1550b0; outline-offset: -2px; }
 .rbx-frame-client { position: relative; background: #fff; }
-#content { position: fixed; inset: 0; display: flex; padding: 16px; overflow: auto; background: #080c14 linear-gradient(#1a2c49, #080c14 480px) no-repeat; font: 14px/1.6 Verdana, "DejaVu Sans", "Bitstream Vera Sans", Geneva, sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#content { position: fixed; inset: 0; display: flex; padding: 16px; overflow: auto; background: #fff; font: 14px/1.6 Verdana, "DejaVu Sans", "Bitstream Vera Sans", Geneva, sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 #content[hidden] { display: none; }
 #content .rbx-frame { position: static; width: 460px; max-width: 100%; margin: auto; }
 #content .rbx-frame-title { padding: 9px 12px; font-size: 17px; touch-action: auto; }
 #content .rbx-frame-client { padding: 18px 20px 22px; background: none; }
 #content h1 { margin: 0 0 10px; font: 700 28px/1.2 "Comic Neue", "Comic Sans MS", cursive; word-spacing: -0.12em; text-wrap: balance; }
 #content p { margin: 0 0 14px; }
-#content code { padding: 1px 4px; border-radius: 3px; background: #1f2d43; font: 0.95em Consolas, "DejaVu Sans Mono", Menlo, monospace; }
-#content button { margin-top: 4px; padding: 8px 18px; border: 1px solid #0c2f0a; border-radius: 6px; background: linear-gradient(#90e389, #58c053 45%, #3a9c36); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6); color: #06210a; font: 700 18px/1.2 "Comic Neue", "Comic Sans MS", cursive; text-shadow: 0 1px 0 rgb(255 255 255 / 0.35); word-spacing: -0.12em; cursor: pointer; }
-#content button:hover { border-color: #3d3000; background: linear-gradient(#fff29a, #fbd224 45%, #e2b300); color: #2a2000; }
+#content button { margin-top: 4px; padding: 8px 18px; border: 1px solid #0c2f0a; background: #49b745; box-shadow: inset 0 -3px 0 #2f8a2c; color: #06210a; font: 700 18px/1.2 "Comic Neue", "Comic Sans MS", cursive; word-spacing: -0.12em; cursor: pointer; }
+#content button:hover { border-color: #3d3000; background: #fdd017; box-shadow: inset 0 -3px 0 #c9a400; color: #2a2000; }
 #content button:active { box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.35); transform: translateY(1px); }
-#content button:focus-visible { outline: 2px solid #a9cdf3; outline-offset: 2px; }
-#content [role=alert] { margin: 14px 0 0; color: #ff97a3; }
+#content button:focus-visible { outline: 2px solid #1550b0; outline-offset: 2px; }
+#content [role=alert] { margin: 14px 0 0; color: #b00020; }
 #content [role=alert]:empty { display: none; }
 </style>
 </head>
@@ -40,7 +38,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 <div class="rbx-frame-title"><span>OpenRBX Player</span></div>
 <div class="rbx-frame-client">
 <h1>Bring your content folder</h1>
-<p>We can't ship Roblox's assets, so for now the Player needs the <code>content</code> folder from a 2007 Roblox client. Free replacements are planned, and once they're in you won't have to do this.</p>
+<p>We can't ship Roblox's assets, so for now the Player needs the content folder from a 2007 Roblox client. Free replacements are planned, and once they're in you won't have to do this.</p>
 <p>These aren't being uploaded anywhere, so don't worry.</p>
 <button type="button">Choose content folder</button>
 <input type="file" webkitdirectory hidden>
