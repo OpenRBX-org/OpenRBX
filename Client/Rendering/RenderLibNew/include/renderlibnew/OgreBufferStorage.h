@@ -24,6 +24,7 @@ public:
 	const std::byte* getData() const { return bytes.data(); }
 	void* lock(size_t offset, size_t length, Ogre::HardwareBuffer::LockOptions options);
 	Gpu::Buffer bind(uint32_t& offset);
+	void release();
 
 private:
 	OgreRenderSystem& renderSystem;

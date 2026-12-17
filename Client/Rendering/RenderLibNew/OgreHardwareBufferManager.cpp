@@ -13,6 +13,12 @@ OgreHardwareBufferManager::OgreHardwareBufferManager(OgreRenderSystem& renderSys
 
 OgreHardwareBufferManager::~OgreHardwareBufferManager()
 {
+	for (Ogre::HardwareVertexBuffer* buffer : mVertexBuffers) {
+		static_cast<OgreHardwareVertexBuffer*>(buffer)->release();
+	}
+	for (Ogre::HardwareIndexBuffer* buffer : mIndexBuffers) {
+		static_cast<OgreHardwareIndexBuffer*>(buffer)->release();
+	}
 	destroyAllDeclarations();
 	destroyAllBindings();
 }

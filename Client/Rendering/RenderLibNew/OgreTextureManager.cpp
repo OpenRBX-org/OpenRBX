@@ -13,6 +13,7 @@ OgreTextureManager::OgreTextureManager(OgreRenderSystem& renderSystem) : renderS
 
 OgreTextureManager::~OgreTextureManager()
 {
+	unloadAll(false);
 	Ogre::ResourceGroupManager::getSingleton()._unregisterResourceManager(mResourceType);
 }
 

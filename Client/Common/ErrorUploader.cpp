@@ -5,8 +5,26 @@
 #include "util/standardout.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
+
+static std::string escapeQuery(const std::string& value)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	std::string result;
+	for (unsigned char c : value) {
+		if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+			result += static_cast<char>(c);
+		}
+		else {
+			result += '%';
+			result += hex[c >> 4];
+			result += hex[c & 15];
+		}
+	}
+	return result;
+}
 
 void ErrorUploader::Upload(std::string url, bool synchronous)
 {
@@ -43,7 +61,7 @@ RBX::worker_thread::work_result ErrorUploader::run(std::shared_ptr<data> _data)
 	try {
 		std::string url = _data->url;
 		url += "?filename=";
-		url += file;
+		url += escapeQuery(file);
 
 		std::fstream data(file.c_str(), std::ios_base::in | std::ios_base::binary);
 		unsigned int begin = data.tellg();

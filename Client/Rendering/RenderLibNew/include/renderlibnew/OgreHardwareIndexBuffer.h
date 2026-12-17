@@ -23,6 +23,7 @@ public:
 
 	const std::byte* getData() const { return storage.getData(); }
 	Gpu::Buffer bind(uint32_t& offset) { return storage.bind(offset); }
+	void release() { storage.release(); }
 
 protected:
 	void* lockImpl(size_t offset, size_t length, LockOptions options) override;

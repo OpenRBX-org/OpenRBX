@@ -13,9 +13,17 @@ OgreBufferStorage::OgreBufferStorage(OgreRenderSystem& renderSystem, Gpu::Buffer
 
 OgreBufferStorage::~OgreBufferStorage()
 {
+	release();
+}
+
+void OgreBufferStorage::release()
+{
 	if (buffer && !dynamic) {
 		renderSystem._destroy(buffer);
 	}
+	buffer = {};
+	bufferFrame = 0;
+	modified = true;
 }
 
 void* OgreBufferStorage::lock(size_t offset, size_t length, Ogre::HardwareBuffer::LockOptions options)
