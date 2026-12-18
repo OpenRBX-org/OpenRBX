@@ -2,10 +2,13 @@
 
 #include "BrickMesh.h"
 #include "CylinderMesh.h"
+#include "HeadMesh.h"
 #include "MaterialFactory.h"
 #include "PBBMesh.h"
 #include "Part.h"
 #include "SphereMesh.h"
+#include "TorsoMesh.h"
+#include "WedgeMesh.h"
 #include "appdraw/RbxSceneManager.h"
 #include "appdraw/RbxSky.h"
 #include "appdraw/VisualEngine.h"
@@ -23,25 +26,60 @@
 #include <G3D/GImage.h>
 #include <OgreDataStream.h>
 #include <OgreException.h>
+#include <OgreImage.h>
 #include <OgreLogManager.h>
 #include <OgreMaterialManager.h>
+#include <OgrePass.h>
 #include <OgreResourceGroupManager.h>
 #include <OgreStringConverter.h>
-#include <cstdio>
+#include <OgreTechnique.h>
+#include <OgreTextureManager.h>
+#include <OgreTextureUnitState.h>
 #include <filesystem>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include <fstream>
+#include <iterator>
 
 namespace RBX::ViewNew {
 
-char skyBoxMaterialScript[] =
-	"material %s\n{\n\ttechnique\n\t{\n\t\tpass\n\t\t{\n\t\t\tlighting off\n\t\t\tdepth_write "
-	"off\n\t\t\ttexture_unit\n\t\t\t{\n\t\t\t\tcubic_texture %s %s %s %s %s %s "
-	"separateUV\n\t\t\t\ttex_address_mode clamp\n\t\t\t}\n\t\t}\n\t}\n}\n";
-
 const char* imageFormatSuffixes[] = {"JPG", "BMP", "TGA", "PCX", "ICO", "PNG", "PPM", "PPM"};
+
+static std::string skyTextureName(const std::string& file)
+{
+	std::string baseName;
+	std::string path;
+	Ogre::StringUtil::splitFilename(file, baseName, path);
+	if (baseName.find('.') != std::string::npos) {
+		return file;
+	}
+
+	G3D::GImage::Format format = G3D::GImage::resolveFormat(file);
+	if (format >= 0 && format < static_cast<int>(std::size(imageFormatSuffixes))) {
+		return file + "." + imageFormatSuffixes[format];
+	}
+	return file + ".raw";
+}
+
+static bool loadSkyTexture(const std::string& file, const std::string& name)
+{
+	Ogre::TextureManager& textureManager = Ogre::TextureManager::getSingleton();
+	if (name == file || textureManager.resourceExists(name)) {
+		return true;
+	}
+
+	try {
+		std::ifstream stream(file, std::ios_base::in | std::ios_base::binary);
+		std::string data((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+		Ogre::DataStreamPtr dataStream(new Ogre::MemoryDataStream(data.data(), data.size()));
+		Ogre::Image image;
+		image.load(dataStream, name.substr(name.find_last_of('.') + 1));
+		textureManager.loadImage(name, Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME, image);
+		return true;
+	}
+	catch (Ogre::Exception& e) {
+		Ogre::LogManager::getSingleton().logMessage(std::string("RBX error in skybox: ") + e.what());
+		return false;
+	}
+}
 
 void View::invalidateLighting(bool updateSkybox)
 {
@@ -170,63 +208,32 @@ void View::loadSkyBox(void* rd)
 		files[5] = skyFolder + "null_plainsky512_dn.jpg";
 	}
 
-	std::string moved[6];
-	std::string baseName;
-	std::string path;
-	Ogre::StringUtil::splitFilename(files[0], baseName, path);
-	if (baseName.find(".") == std::string::npos) {
-		G3D::GImage::Format format = G3D::GImage::resolveFormat(files[0]);
-		std::string suffix;
-		if (format >= 0 && format < sizeof(imageFormatSuffixes) / sizeof(imageFormatSuffixes[0])) {
-			suffix = std::string(".") + imageFormatSuffixes[format];
-		}
-		else {
-			suffix = ".raw";
-		}
-
-		for (int i = 0; i < 6; i++) {
-			moved[i] = files[i] + suffix;
-#ifdef _WIN32
-			MoveFileEx(files[i].c_str(), moved[i].c_str(), MOVEFILE_REPLACE_EXISTING);
-#else
-			std::rename(files[i].c_str(), moved[i].c_str());
-#endif
-			files[i] = moved[i];
-		}
-	}
-
-	std::string shortNames[6];
+	static const char* faceNames[6] = {"ft", "bk", "lf", "rt", "up", "dn"};
+	std::string names[6];
 	for (int i = 0; i < 6; i++) {
-#ifdef _WIN32
-		char shortName[0x400];
-		GetShortPathName(files[i].c_str(), shortName, sizeof(shortName));
-		shortNames[i] = shortName;
-#else
-		shortNames[i] = files[i];
-#endif
+		names[i] = skyTextureName(files[i]);
 	}
 
-	char script[0x800];
-	snprintf(
-		script,
-		sizeof(script),
-		skyBoxMaterialScript,
-		"rbxskybox",
-		shortNames[1].c_str(),
-		shortNames[0].c_str(),
-		shortNames[2].c_str(),
-		shortNames[3].c_str(),
-		shortNames[4].c_str(),
-		shortNames[5].c_str()
-	);
-
-	Ogre::DataStreamPtr stream(new Ogre::MemoryDataStream(script, strlen(script) + 1));
 	if (Ogre::MaterialManager::getSingleton().resourceExists("rbxskybox")) {
 		Ogre::MaterialManager::getSingleton().remove("rbxskybox");
 	}
 	try {
-		Ogre::MaterialManager::getSingleton().parseScript(stream, "General");
-		Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().getByName("rbxskybox");
+		for (int i = 0; i < 6; i++) {
+			if (!loadSkyTexture(files[i], names[i])) {
+				names[i] = skyFolder + "null_plainsky512_" + faceNames[i] + ".jpg";
+			}
+		}
+
+		std::string faces[6] = {names[1], names[0], names[2], names[3], names[4], names[5]};
+		Ogre::MaterialPtr material = Ogre::MaterialManager::getSingleton().create(
+			"rbxskybox", Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME
+		);
+		Ogre::Pass* pass = material->getTechnique(0)->getPass(0);
+		pass->setLightingEnabled(false);
+		pass->setDepthWriteEnabled(false);
+		Ogre::TextureUnitState* textureUnit = pass->createTextureUnitState();
+		textureUnit->setCubicTextureName(faces, false);
+		textureUnit->setTextureAddressingMode(Ogre::TextureUnitState::TAM_CLAMP);
 
 		Ogre::RbxSceneManager* sceneManager = static_cast<Ogre::RbxSceneManager*>(engine->m_sceneManager);
 		sceneManager->m_skyFolder = skyFolder;
@@ -241,16 +248,6 @@ void View::loadSkyBox(void* rd)
 	}
 	catch (Ogre::Exception& e) {
 		Ogre::LogManager::getSingleton().logMessage(std::string("RBX error in skybox: ") + e.what());
-	}
-
-	if (moved[0] != "") {
-		for (int i = 0; i < 6; i++) {
-#ifdef _WIN32
-			MoveFileEx(moved[i].c_str(), files[i].c_str(), MOVEFILE_REPLACE_EXISTING);
-#else
-			std::rename(moved[i].c_str(), files[i].c_str());
-#endif
-		}
 	}
 }
 
@@ -291,8 +288,10 @@ void View::updateLighting(void* rd)
 		);
 		G3D::Color4 clearColor = lighting->getClearColor();
 		renderLibScene->colorClearValue = clearColor;
-		static_cast<Ogre::RbxSceneManager*>(engine->m_sceneManager)
-			->m_sky->update(engine, lighting->getSkyParameters());
+		Ogre::RbxSceneManager* sceneManager = static_cast<Ogre::RbxSceneManager*>(engine->m_sceneManager);
+		if (!sceneManager->m_sky.isNull()) {
+			sceneManager->m_sky->update(engine, lighting->getSkyParameters());
+		}
 		lightingValid = true;
 	}
 }
@@ -339,6 +338,9 @@ View::~View()
 	MeshFactory<CylinderAlongXMesh, 1>::flushCache();
 	MeshFactory<SphereMesh, 1>::flushCache();
 	MeshFactory<PBBMesh, 4>::flushCache();
+	MeshFactory<HeadMesh, 1>::flushCache();
+	MeshFactory<TorsoMesh, 1>::flushCache();
+	MeshFactory<WedgeMesh, 1>::flushCache();
 	BrickMesh::flushCache();
 }
 

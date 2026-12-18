@@ -109,6 +109,10 @@ private:
 	std::string m_pendingUrl;
 	std::string m_pendingHtml;
 	uint64_t m_parent = 0;
+	int m_x = 0;
+	int m_y = 0;
+	int m_width = 1;
+	int m_height = 1;
 	bool m_busy = false;
 	bool m_scriptsEnabled = true;
 	bool m_ready = false;

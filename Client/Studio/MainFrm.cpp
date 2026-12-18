@@ -302,9 +302,11 @@ bool CMainFrame::create()
 		setFullScreen(true);
 	}
 
+#ifndef _WIN32
 	connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
 		applicationActivated(state == Qt::ApplicationActive);
 	});
+#endif
 
 	postCommand(ID_TOOLS_REPORT_CRASHES);
 	return true;
@@ -1448,6 +1450,15 @@ void CMainFrame::applyCommandBarsOptions()
 
 void CMainFrame::restorePlacement(bool show)
 {
+	if (m_fullScreen) {
+		m_placementPending = true;
+		if (show) {
+			RBX::ScopedAssign<bool> changing(m_changingResolution, true);
+			showFullScreen();
+		}
+		return;
+	}
+
 	bool maximized = false;
 	bool minimized = false;
 
@@ -1497,7 +1508,7 @@ void CMainFrame::restorePlacement(bool show)
 	}
 #endif
 
-	if (!show || m_fullScreen) {
+	if (!show) {
 		return;
 	}
 
@@ -1546,6 +1557,7 @@ void CMainFrame::restoreResolution()
 
 	hide();
 	restoreDisplayMode(this);
+	setWindowState(windowState() & ~Qt::WindowFullScreen);
 }
 
 void CMainFrame::setFullScreen(bool fullScreen)
@@ -1565,7 +1577,10 @@ void CMainFrame::setFullScreen(bool fullScreen)
 		restoreResolution();
 
 		RBX::ScopedAssign<bool> restoring(m_changingResolution, true);
-		if (m_normalGeometry.isEmpty()) {
+		if (std::exchange(m_placementPending, false)) {
+			restorePlacement(true);
+		}
+		else if (m_normalGeometry.isEmpty()) {
 			showMaximized();
 		}
 		else {
@@ -1591,8 +1606,9 @@ void CMainFrame::updateMaximumSize()
 void CMainFrame::applicationActivated(bool active)
 {
 	if (m_fullScreen && !m_changingResolution && !active) {
-		restoreResolution();
-		showMinimized();
+		RBX::ScopedAssign<bool> restoring(m_changingResolution, true);
+		restoreDisplayMode(this);
+		setWindowState((windowState() & ~Qt::WindowFullScreen) | Qt::WindowMinimized);
 	}
 }
 
@@ -1648,6 +1664,9 @@ bool CMainFrame::nativeEvent(const QByteArray& eventType, void* message, qintptr
 			*result = 0;
 			return true;
 		}
+		break;
+	case WM_ACTIVATEAPP:
+		applicationActivated(msg->wParam != FALSE);
 		break;
 	case WM_WINDOWPOSCHANGING:
 		if (m_fullScreen && !m_changingResolution) {

@@ -782,8 +782,10 @@ void WebBrowser::destroy()
 
 void WebBrowser::setBounds(int x, int y, int width, int height)
 {
-	width = std::max<int>(1, width);
-	height = std::max<int>(1, height);
+	m_x = x;
+	m_y = y;
+	m_width = width = std::max<int>(1, width);
+	m_height = height = std::max<int>(1, height);
 #ifdef _WIN32
 	if (m_engine && m_engine->widget) {
 		MoveWindow(m_engine->widget, x, y, width, height, TRUE);
@@ -895,6 +897,7 @@ std::string WebBrowser::OnBridgeRequest(const std::string& request)
 bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 {
 	destroy();
+	setBounds(x, y, width, height);
 	m_engine.reset(new Engine);
 	m_parent = parent;
 
@@ -1069,7 +1072,7 @@ bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 		&token
 	);
 
-	setBounds(x, y, width, height);
+	setBounds(m_x, m_y, m_width, m_height);
 	ShowWindow(m_engine->widget, SW_SHOW);
 #elif defined(__EMSCRIPTEN__)
 	static int lastId = 0;
@@ -1079,7 +1082,7 @@ bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 	rbxBrowserCreate(m_engine->id, static_cast<int>(parent), Engine::request, Engine::navigating, Engine::event);
 	rbxBrowserSetScript(m_engine->id, strdup(bridgeInitScript().c_str()));
 	setScriptsEnabled(m_scriptsEnabled);
-	setBounds(x, y, width, height);
+	setBounds(m_x, m_y, m_width, m_height);
 #else
 	if (!gtkInitialized) {
 		gdk_set_allowed_backends("x11");
@@ -1131,7 +1134,7 @@ bool WebBrowser::create(uint64_t parent, int x, int y, int width, int height)
 
 	gtk_widget_show_all(m_engine->plug);
 	m_engine->plugWindow = GDK_WINDOW_XID(gtk_widget_get_window(m_engine->plug));
-	setBounds(x, y, width, height);
+	setBounds(m_x, m_y, m_width, m_height);
 	XMapWindow(gdkDisplay(), m_engine->plugWindow);
 	XFlush(gdkDisplay());
 #endif

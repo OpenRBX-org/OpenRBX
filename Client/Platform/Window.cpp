@@ -15,6 +15,7 @@
 #endif
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -447,9 +448,36 @@ bool Window::fullscreen() const
 #ifdef __EMSCRIPTEN__
 	return fullscreenWindow == this;
 #else
-	return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+	return fullscreenRequested;
 #endif
 }
+
+#ifndef __EMSCRIPTEN__
+static bool closestDisplayMode(SDL_DisplayID display, int pixels, SDL_DisplayMode& best)
+{
+	const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+	if (!desktop) {
+		return false;
+	}
+
+	best = *desktop;
+	double aspect = (double) desktop->w / (double) desktop->h;
+
+	int count = 0;
+	SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &count);
+	for (int i = 0; modes && i < count; i++) {
+		const SDL_DisplayMode& mode = *modes[i];
+		double ratio = (double) mode.w / (double) mode.h;
+		if (std::fabs(aspect - ratio) / aspect <= 0.1 && best.format == mode.format &&
+			best.refresh_rate == mode.refresh_rate &&
+			std::abs(pixels - mode.w * mode.h) < std::abs(pixels - best.w * best.h)) {
+			best = mode;
+		}
+	}
+	SDL_free(modes);
+	return true;
+}
+#endif
 
 bool Window::setFullscreen(bool fullscreen, int width, int height)
 {
@@ -468,12 +496,16 @@ bool Window::setFullscreen(bool fullscreen, int width, int height)
 #else
 	if (fullscreen) {
 		SDL_DisplayMode mode;
-		if (!SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(window), width, height, 0.0f, false, &mode) ||
+		if (!closestDisplayMode(SDL_GetDisplayForWindow(window), width * height, mode) ||
 			!SDL_SetWindowFullscreenMode(window, &mode)) {
 			return false;
 		}
 	}
-	return SDL_SetWindowFullscreen(window, fullscreen);
+	if (!SDL_SetWindowFullscreen(window, fullscreen)) {
+		return false;
+	}
+	fullscreenRequested = fullscreen;
+	return true;
 #endif
 }
 
@@ -801,9 +833,21 @@ void Window::dispatch(const SDL_Event& source)
 		hover = false;
 		return;
 	case SDL_EVENT_WINDOW_FOCUS_GAINED:
+#ifndef __EMSCRIPTEN__
+		if (fullscreenRequested && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) {
+			SDL_RestoreWindow(window);
+			SDL_SetWindowFullscreen(window, true);
+		}
+#endif
 		event.type = Event::Type::FocusGained;
 		break;
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
+#ifndef __EMSCRIPTEN__
+		if (fullscreenRequested) {
+			SDL_SetWindowFullscreen(window, false);
+			SDL_MinimizeWindow(window);
+		}
+#endif
 		event.type = Event::Type::FocusLost;
 		break;
 	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:

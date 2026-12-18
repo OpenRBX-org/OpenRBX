@@ -177,6 +177,8 @@ private:
 	int frameHeight = 0;
 	bool frameShown = false;
 	bool frameModal = false;
+#else
+	bool fullscreenRequested = false;
 #endif
 };
 

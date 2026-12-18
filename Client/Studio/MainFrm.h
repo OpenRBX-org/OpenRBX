@@ -242,6 +242,7 @@ private:
 	bool m_destroyed = false;
 	QString m_layoutFile;
 	QRect m_normalGeometry;
+	bool m_placementPending = false;
 	QTabWidget* m_workspace = nullptr;
 	WorkspaceTabButtons* m_workspaceButtons = nullptr;
 	std::map<PaneId, QDockWidget*> m_panes;
