@@ -100,6 +100,8 @@ jobs:
           New-Item -ItemType Directory -Force build/dist/openrbx/Roblox | Out-Null
           Copy-Item build/Roblox.exe, build/Roblox.pdb, build/AppSettings.xml, build/ReflectionMetadata.xml, build/copyrights.txt, build/OpenAL32.dll, build/rgmain.dll, build/rgpar.dll, build/Qt6Core.dll, build/Qt6Gui.dll, build/Qt6Widgets.dll, build/Qt6Core5Compat.dll build/dist/openrbx/Roblox
           Copy-Item -Recurse build/platforms, build/imageformats, build/styles build/dist/openrbx/Roblox
+          Copy-Item -Recurse build/content build/dist/openrbx/Roblox
+          Copy-Item -Recurse build/content build/dist/openrbx/RBXGS
           Compress-Archive -Path build/dist/openrbx/* -DestinationPath build/dist/openrbx-${{ matrix.package }}.zip
 
       - name: Upload Build Artifacts
@@ -157,6 +159,8 @@ jobs:
           cp build/Roblox build/rgmain.so build/rgpar.so build/libopenal.so.1 build/AppSettings.xml build/ReflectionMetadata.xml build/copyrights.txt build/dist/openrbx/Roblox
           cp -r build/lib build/plugins build/dist/openrbx/Roblox
           cp build/WebService build/libopenal.so.1 build/libvulkan_lvp.so build/copyrights.txt build/dist/openrbx/RBXGS
+          cp -r build/content build/dist/openrbx/Roblox/
+          cp -r build/content build/dist/openrbx/RBXGS/
           tar -C build/dist/openrbx -czf build/dist/openrbx-${{ matrix.package }}.tar.gz Roblox RBXGS
 
       - name: Upload Build Artifacts

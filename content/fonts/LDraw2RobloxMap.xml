@@ -1,0 +1,221 @@
+<LDraw2RobloxMap>
+  <schema_version>1</schema_version>
+  <color_map>
+    <color>
+      <name>Black</name>
+      <ldraw_code>0</ldraw_code>
+      <roblox_code>26</roblox_code>
+    </color>
+    <color>
+      <name>Blue</name>
+      <ldraw_code>1</ldraw_code>
+      <roblox_code>23</roblox_code>
+    </color>
+    <color>
+      <name>Green</name>
+      <ldraw_code>2</ldraw_code>
+      <roblox_code>28</roblox_code>
+    </color>
+    <color>
+      <name>Dark Turquoise</name>
+      <ldraw_code>3</ldraw_code>
+      <roblox_code>107</roblox_code>
+    </color>
+    <color>
+      <name>Red</name>
+      <ldraw_code>4</ldraw_code>
+      <roblox_code>21</roblox_code>
+    </color>
+    <color>
+      <name>Magenta</name>
+      <ldraw_code>5</ldraw_code>
+      <roblox_code>22</roblox_code>
+    </color>
+    <color>
+      <name>Brown</name>
+      <ldraw_code>6</ldraw_code>
+      <roblox_code>25</roblox_code>
+    </color>
+    <color>
+      <name>Light Gray</name>
+      <ldraw_code>7</ldraw_code>
+      <roblox_code>2</roblox_code>
+    </color>
+    <color>
+      <name>Dark Gray</name>
+      <ldraw_code>8</ldraw_code>
+      <roblox_code>27</roblox_code>
+    </color>
+    <color>
+      <name>Light Blue</name>
+      <ldraw_code>9</ldraw_code>
+      <roblox_code>45</roblox_code>
+    </color>
+    <color>
+      <name>Bright Green</name>
+      <ldraw_code>10</ldraw_code>
+      <roblox_code>37</roblox_code>
+    </color>
+    <color>
+      <name>Yellow</name>
+      <ldraw_code>14</ldraw_code>
+      <roblox_code>24</roblox_code>
+    </color>
+    <color>
+      <name>White</name>
+      <ldraw_code>15</ldraw_code>
+      <roblox_code>1</roblox_code>
+    </color>
+    <color>
+      <name>Tan</name>
+      <ldraw_code>19</ldraw_code>
+      <roblox_code>5</roblox_code>
+    </color>
+  </color_map>
+  <part_map>
+    <part>
+      <name>Brick 2 x 4</name>
+      <description>Brick 2 x 4</description>
+      <ldraw_filename>3001.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>4, 1.2, 2</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Brick 2 x 2</name>
+      <description>Brick 2 x 2</description>
+      <ldraw_filename>3003.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>2, 1.2, 2</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Brick 2 x 1</name>
+      <description>Brick 2 x 1</description>
+      <ldraw_filename>3004.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>1, 1.2, 2</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Brick 1 x 4</name>
+      <description>Brick 1 x 4</description>
+      <ldraw_filename>3010.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>4, 1.2, 1</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Brick 1 x 3</name>
+      <description>Brick 1 x 3</description>
+      <ldraw_filename>3622.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>3, 1.2, 1</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Brick 1 x 1</name>
+      <description>Brick 1 x 1</description>
+      <ldraw_filename>3005.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>1, 1.2, 1</size_vect3>
+        <y_offset>0.6</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 2 x 4</name>
+      <description>Plate 2 x 4</description>
+      <ldraw_filename>3020.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>4, 0.4, 2</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 2 x 3</name>
+      <description>Plate 2 x 3</description>
+      <ldraw_filename>3021.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>3, 0.4, 2</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 2 x 2</name>
+      <description>Plate 2 x 2</description>
+      <ldraw_filename>3022.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>2, 0.4, 2</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 1 x 2</name>
+      <description>Plate 1 x 2</description>
+      <ldraw_filename>3023.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>2, 0.4, 1</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 1 x 1</name>
+      <description>Plate 1 x 1</description>
+      <ldraw_filename>3024.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>1, 0.4, 1</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+    <part>
+      <name>Plate 1 x 4</name>
+      <description>Plate 1 x 4</description>
+      <ldraw_filename>3710.dat</ldraw_filename>
+      <mapping_fidelity>close</mapping_fidelity>
+      <roblox_part>
+        <shape>block</shape>
+        <form_factor>brick</form_factor>
+        <size_vect3>4, 0.4, 1</size_vect3>
+        <y_offset>0.2</y_offset>
+      </roblox_part>
+    </part>
+  </part_map>
+</LDraw2RobloxMap>

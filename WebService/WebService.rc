@@ -20,13 +20,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ROBLOX Corporation"
-            VALUE "FileDescription", "ROBLOX Web Service"
+            VALUE "CompanyName", "OpenRBX"
+            VALUE "FileDescription", "OpenRBX Web Service"
             VALUE "FileVersion", WEBSERVICE_VERSION_STRING
             VALUE "InternalName", "WebService.exe"
-            VALUE "LegalCopyright", "\xfd 2007 ROBLOX Corporation.  All rights reserved."
+            VALUE "LegalCopyright", "Copyright (C) The OpenRBX contributors. OpenRBX is free software under the GNU GPLv3."
             VALUE "OriginalFilename", "WebService.exe"
-            VALUE "ProductName", "ROBLOX"
+            VALUE "ProductName", "OpenRBX"
             VALUE "ProductVersion", WEBSERVICE_VERSION_STRING
         END
     END

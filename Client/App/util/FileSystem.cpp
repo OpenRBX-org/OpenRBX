@@ -1,12 +1,15 @@
 #include "util/FileSystem.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <system_error>
+
 #ifdef _WIN32
 #include <shlobj.h>
 #include <windows.h>
 #else
-#include <cstdlib>
-#include <filesystem>
-#include <system_error>
+#include <limits.h>
+#include <unistd.h>
 #endif
 
 namespace RBX {
@@ -217,8 +220,40 @@ std::string FileSystem::getCacheDirectory(bool create)
 	}
 }
 
+static std::string getExecutableDirectory()
+{
+	char path[MAX_PATH];
+	DWORD length = GetModuleFileNameA(nullptr, path, sizeof(path));
+	if (length == 0) {
+		return "";
+	}
+
+	std::string exePath(path, length);
+	size_t separator = exePath.find_last_of('\\');
+	if (separator == std::string::npos) {
+		return "";
+	}
+	return exePath.substr(0, separator + 1);
+}
+
 std::string FileSystem::getContentDirectory()
 {
+	if (const char* env = std::getenv("OPENRBX_CONTENT_DIR"); env && *env) {
+		std::error_code error;
+		if (std::filesystem::is_directory(env, error)) {
+			return withBackslash(env);
+		}
+	}
+
+	std::string exeDirectory = getExecutableDirectory();
+	if (!exeDirectory.empty()) {
+		std::string bundled = exeDirectory + "content\\";
+		std::error_code error;
+		if (std::filesystem::is_directory(bundled, error)) {
+			return bundled;
+		}
+	}
+
 	char path[MAX_PATH];
 	if (SHGetFolderPathAndSubDir(nullptr, CSIDL_COMMON_APPDATA, nullptr, 0, "Roblox\\content\\", path) == S_OK) {
 		return path;
@@ -287,8 +322,41 @@ std::string FileSystem::getCacheDirectory(bool create)
 	return path;
 }
 
+static std::string getExecutableDirectory()
+{
+	char buffer[PATH_MAX];
+	ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+	if (length <= 0) {
+		return "";
+	}
+	buffer[length] = '\0';
+
+	std::filesystem::path exePath(buffer);
+	return exePath.parent_path().string();
+}
+
 std::string FileSystem::getContentDirectory()
 {
+	if (const char* env = std::getenv("OPENRBX_CONTENT_DIR"); env && *env) {
+		std::error_code error;
+		if (std::filesystem::is_directory(env, error)) {
+			std::string path = env;
+			if (path.back() != '/') {
+				path += '/';
+			}
+			return path;
+		}
+	}
+
+	std::string exeDirectory = getExecutableDirectory();
+	if (!exeDirectory.empty()) {
+		std::string bundled = exeDirectory + "/content/";
+		std::error_code error;
+		if (std::filesystem::is_directory(bundled, error)) {
+			return bundled;
+		}
+	}
+
 	std::string base = getBaseDirectory("XDG_DATA_HOME", "/.local/share");
 	if (base.empty()) {
 		return "";

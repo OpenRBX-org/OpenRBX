@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <Item class="Script">
+    <Properties>
+      <string name="Name">Animate</string>
+      <string name="Source">local character = script.Parent
+  if not character then return end
+  local humanoid = character:FindFirstChild("Humanoid")
+  local torso = character:FindFirstChild("Torso")
+  if not humanoid or not torso then return end
+  local joints = {}
+  for _, jointName in ipairs({"Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip", "Neck"}) do
+      local joint = torso:FindFirstChild(jointName)
+      if joint then joints[jointName] = joint end
+  end
+  local baseC0 = {}
+  for jointName, joint in pairs(joints) do baseC0[jointName] = joint.C0 end
+  local function findSound(soundName)
+      local sound = character:FindFirstChild(soundName)
+      if sound then return sound end
+      return nil
+  end
+  local jumpSound = findSound("Jump")
+  local stepSound = findSound("Step")
+  local speed = 0
+  local jumping = false
+  local falling = false
+  humanoid.Running:connect(function(newSpeed) speed = newSpeed or 0 end)
+  humanoid.Jumping:connect(function(active)
+      jumping = active and true or false
+      if active and jumpSound then jumpSound:Play() end
+  end)
+  humanoid.FreeFalling:connect(function(active) falling = active and true or false end)
+  local function setPose(jointName, angleX, angleZ)
+      local joint = joints[jointName]
+      if joint and baseC0[jointName] then
+          joint.C0 = baseC0[jointName] * CFrame.fromEulerAnglesXYZ(angleX or 0, 0, angleZ or 0)
+      end
+  end
+  local phase = 0
+  local lastStepPhase = 0
+  while character.Parent do
+      wait(0.03)
+      local moving = speed &gt; 0.5 and not jumping and not falling
+      local swing = 0
+      if moving then
+          phase = phase + 0.03 * speed * 1.4
+          swing = math.sin(phase) * 0.85
+          if phase - lastStepPhase &gt;= math.pi then
+              lastStepPhase = phase
+              if stepSound then stepSound:Play() end
+          end
+      end
+      if humanoid.Sit then
+          setPose("Right Hip", -1.57, 0)
+          setPose("Left Hip", -1.57, 0)
+          setPose("Right Shoulder", 0, 0)
+          setPose("Left Shoulder", 0, 0)
+      elseif jumping then
+          setPose("Right Shoulder", -2.4, 0.3)
+          setPose("Left Shoulder", -2.4, -0.3)
+          setPose("Right Hip", 0.5, 0)
+          setPose("Left Hip", 0.3, 0)
+      elseif falling then
+          setPose("Right Shoulder", -0.4, 0.9)
+          setPose("Left Shoulder", -0.4, -0.9)
+          setPose("Right Hip", 0.2, 0)
+          setPose("Left Hip", 0.2, 0)
+      else
+          setPose("Right Shoulder", swing, 0)
+          setPose("Left Shoulder", -swing, 0)
+          setPose("Right Hip", -swing, 0)
+          setPose("Left Hip", swing, 0)
+      end
+      setPose("Neck", moving and math.sin(phase * 2) * 0.06 or 0, 0)
+  end</string>
+      <bool name="Disabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>

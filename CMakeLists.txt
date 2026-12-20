@@ -83,6 +83,15 @@ foreach(file ${OPENRBX_RUNTIME_FILES})
   )
   list(APPEND OPENRBX_RUNTIME_OUTPUTS "${PROJECT_BINARY_DIR}/${name}")
 endforeach()
+file(GLOB_RECURSE OPENRBX_CONTENT_FILES CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/content/*"
+)
+add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/content"
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/content" "${PROJECT_BINARY_DIR}/content"
+  DEPENDS ${OPENRBX_CONTENT_FILES}
+  COMMENT "Copying bundled content"
+)
+list(APPEND OPENRBX_RUNTIME_OUTPUTS "${PROJECT_BINARY_DIR}/content")
 add_custom_target(runtime_files DEPENDS ${OPENRBX_RUNTIME_OUTPUTS})
 
 add_subdirectory(3rdparty)

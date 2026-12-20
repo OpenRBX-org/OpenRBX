@@ -1,0 +1,27 @@
+<SafeChat>
+  <utterance>Hello!
+    <utterance>How are you?</utterance>
+    <utterance>Nice to meet you.</utterance>
+    <utterance>Good game!</utterance>
+  </utterance>
+  <utterance>Thanks!
+    <utterance>Thank you very much.</utterance>
+    <utterance>No problem.</utterance>
+  </utterance>
+  <utterance>Sorry.
+    <utterance>Oops, my mistake.</utterance>
+    <utterance>Sorry about that.</utterance>
+  </utterance>
+  <utterance>Follow me!
+    <utterance>This way.</utterance>
+    <utterance>Over here.</utterance>
+  </utterance>
+  <utterance>Watch out!
+    <utterance>Behind you!</utterance>
+    <utterance>Look out below!</utterance>
+  </utterance>
+  <utterance>Goodbye!
+    <utterance>See you later.</utterance>
+    <utterance>Bye for now!</utterance>
+  </utterance>
+</SafeChat>

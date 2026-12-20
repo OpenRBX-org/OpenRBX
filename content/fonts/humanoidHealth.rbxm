@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <Item class="Script">
+    <Properties>
+      <string name="Name">Health</string>
+      <string name="Source">local character = script.Parent
+  if not character then return end
+  local humanoid = character:FindFirstChild("Humanoid")
+  if not humanoid then return end
+  while character.Parent do
+      wait(1)
+      if humanoid.Health &gt; 0 and humanoid.Health &lt; humanoid.MaxHealth then
+          humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + 2)
+      end
+  end</string>
+      <bool name="Disabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>

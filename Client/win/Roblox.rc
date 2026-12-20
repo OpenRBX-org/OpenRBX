@@ -122,7 +122,7 @@ BEGIN
 		MENUITEM "Insert Into from File...", 32801
 		MENUITEM SEPARATOR
 		MENUITEM "&Save to File...", 32805
-		MENUITEM "Save to Roblox...", 32951
+		MENUITEM "Save to OpenRBX...", 32951
 	END
 END
 
@@ -136,10 +136,10 @@ BEGIN
 		MENUITEM SEPARATOR
 		MENUITEM "&Save\tCtrl+S", 57603
 		MENUITEM "Save &As...", 57604
-		MENUITEM "Publish to ROBLOX...", 32950
+		MENUITEM "Publish to OpenRBX...", 32950
 		MENUITEM SEPARATOR
 		MENUITEM "&Save Selection as Model...", 32805
-		MENUITEM "Publish Selection to ROBLOX...", 32951
+		MENUITEM "Publish Selection to OpenRBX...", 32951
 		MENUITEM SEPARATOR
 		MENUITEM "&Print...\tCtrl+P", 57607
 		MENUITEM "Print Pre&view", 57609
@@ -264,7 +264,7 @@ BEGIN
 	END
 	POPUP "&Help"
 	BEGIN
-		MENUITEM "&About Roblox...", 57664
+		MENUITEM "&About OpenRBX...", 57664
 		MENUITEM "Online &Help...\tF1", 57670
 		MENUITEM "&Object Browser", 32990
 	END
@@ -322,7 +322,7 @@ BEGIN
 	END
 	POPUP "&Help"
 	BEGIN
-		MENUITEM "&About Roblox...", 57664
+		MENUITEM "&About OpenRBX...", 57664
 	END
 END
 
@@ -410,14 +410,14 @@ END
 
 123 DIALOGEX 0, 0, 232, 143
 STYLE 0x80c800c0
-CAPTION "About ROBLOX"
+CAPTION "About OpenRBX"
 FONT 8, "MS Sans Serif", 0, 0, 0x0
 BEGIN
 END
 
 124 DIALOGEX 0, 0, 353, 121
 STYLE 0x80c800c0
-CAPTION "ROBLOX"
+CAPTION "OpenRBX"
 FONT 8, "MS Sans Serif", 0, 0, 0x0
 BEGIN
 END
@@ -478,13 +478,13 @@ BEGIN
 	BEGIN
 		BLOCK "040904e4"
 		BEGIN
-			VALUE "CompanyName", "ROBLOX Corporation"
-			VALUE "FileDescription", "ROBLOX Game"
+			VALUE "CompanyName", "OpenRBX"
+			VALUE "FileDescription", "OpenRBX Game"
 			VALUE "FileVersion", "0, 3, 676, 0"
 			VALUE "InternalName", "Roblox.exe"
-			VALUE "LegalCopyright", "ý 2007, ROBLOX Corporation.  All rights reserved."
+			VALUE "LegalCopyright", "Copyright (C) The OpenRBX contributors. OpenRBX is free software under the GNU GPLv3."
 			VALUE "OriginalFilename", "Roblox.exe"
-			VALUE "ProductName", "ROBLOX"
+			VALUE "ProductName", "OpenRBX"
 			VALUE "ProductVersion", "0, 3, 676, 0"
 		END
 	END
@@ -718,22 +718,22 @@ END
 
 STRINGTABLE
 BEGIN
-	128 "Roblox"
-	129 "ROBLOX\nPlace\nPlace\nPlaces (*.rbxl)\n.rbxl\nRoblox.Level\nRoblox.Level"
+	128 "OpenRBX"
+	129 "OpenRBX\nPlace\nPlace\nPlaces (*.rbxl)\n.rbxl\nRoblox.Level\nRoblox.Level"
 	130 "&Undo %s\tCtrl+Z"
 	131 "&Redo %s\tCtrl+Y"
 	132 "Images (*.jpg;*.jpeg;*.tga;*.bmp;*.ico;*.png)|*.jpg; *.jpeg; *.tga; *.bmp; *.ico; *.png|All Files (*.*)|*.*||"
 	133 "Failed to insert object of type ""%s"". Did you spell it correctly?"
 	134 "Sounds (*.wav;*.mp3;*.mid;*.ogg;*.wma)|*.wav; *.mp3; *.mid; *.ogg; *.wma|All Files (*.*)|*.*||"
 	135 "Pointer"
-	136 "Changing settings may make ROBLOX unstable.\n\nWe recommend that you don't change any ROBLOX settings unless instructed to do so by a ROBLOX engineer."
+	136 "Changing settings may make OpenRBX unstable.\n\nWe recommend that you don't change any OpenRBX settings unless instructed to do so by an OpenRBX engineer."
 	137 "Failed to create Service object of type ""%s"""
 	138 "Object Browser\nObject Browser\n\n\n\n\n"
 	139 "General"
 	140 "Report"
 	141 "LDraw (*.ldr;*.dat;*.mpd;*.txt)|*.ldr; *.dat; *.mpd; *.txt|All Files (*.*)|*.*||"
-	142 "Some setting changes will not take effect until you restart ROBLOX"
-	143 "Resetting settings will not take effect until you restart ROBLOX"
+	142 "Some setting changes will not take effect until you restart OpenRBX"
+	143 "Resetting settings will not take effect until you restart OpenRBX"
 	180 "%s ""%s"""
 	181 "%s ""%s"" - %d items"
 	182 "%s - %d items"
@@ -749,7 +749,7 @@ BEGIN
 	192 "Output"
 	193 "Properties"
 	194 "Explorer"
-	196 "ROBLOX needs to quit for the installation to proceed"
+	196 "OpenRBX needs to quit for the installation to proceed"
 	197 "%1 - Printed on %2"
 	198 "Page %1"
 	200 "Chat"
@@ -786,14 +786,14 @@ BEGIN
 	32934 "Center View on Object\nLook At Object"
 	32935 "\nStuds"
 	32936 "\nInlet"
-	32950 "Save the active document to Roblox"
-	32951 "Save the selection as a Model to Roblox"
+	32950 "Save the active document to OpenRBX"
+	32951 "Save the selection as a Model to OpenRBX"
 	32966 "Test-run\nRun"
 	32967 "Pauses the run\nPause"
 	32968 "Stops and reloads the document\nReset"
 	32969 "Address\nAddress"
 	32970 "Go\nGo"
-	57344 "Roblox"
+	57344 "OpenRBX"
 	57345 "Ready"
 	57600 "Create a new document\nNew"
 	57601 "Open an existing document\nOpen"

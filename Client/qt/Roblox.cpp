@@ -278,12 +278,12 @@ static void createAtomWindow()
 	wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
 	wc.hbrBackground = nullptr;
 	wc.lpszMenuName = "Menu";
-	wc.lpszClassName = "ROBLOX-ATOM";
+	wc.lpszClassName = "OPENRBX-ATOM";
 	RegisterClassA(&wc);
 
 	CreateWindowA(
 		wc.lpszClassName,
-		"ROBLOX",
+		"OpenRBX",
 		WS_OVERLAPPEDWINDOW,
 		CW_USEDEFAULT,
 		CW_USEDEFAULT,
@@ -743,7 +743,16 @@ void CRobloxApp::loadSettings()
 
 	if (!contentFolder.isEmpty()) {
 		QString assetFolder = QDir::toNativeSeparators(QDir(directory).filePath(contentFolder));
-		RBX::ContentProvider::singleton().setAssetFolder(assetFolder.toLocal8Bit().constData());
+		if (QDir(assetFolder).exists()) {
+			RBX::ContentProvider::singleton().setAssetFolder(assetFolder.toLocal8Bit().constData());
+		}
+		else {
+			RBX::StandardOut::singleton()->print(
+				RBX::MESSAGE_WARNING,
+				"Content folder '%s' does not exist, using the default asset folder",
+				assetFolder.toLocal8Bit().constData()
+			);
+		}
 	}
 
 	CRenderSettings::singleton();
@@ -815,7 +824,7 @@ bool CRobloxApp::processShellCommand(const CRobloxCommandLineInfo& commandLine)
 bool CRobloxApp::initInstance(int argc, char** argv)
 {
 	try {
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "ROBLOX InitInstance");
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "OpenRBX InitInstance");
 
 		m_errorUploader.reset(new ErrorUploader());
 
@@ -986,7 +995,7 @@ int CRobloxApp::run(int argc, char** argv)
 		RBX::Security::Impersonator impersonate(RBX::Security::LocalGUI);
 		result = QApplication::exec();
 	}
-	RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "ROBLOX ExitInstance");
+	RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO, "OpenRBX ExitInstance");
 
 	m_frameTimer.reset();
 	closeAllDocuments();

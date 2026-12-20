@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <Item class="Sound">
+    <Properties>
+      <string name="Name">Jump</string>
+      <Content name="SoundId"><url>rbxasset://sounds/swoosh.wav</url></Content>
+      <float name="Volume">0.6</float>
+      <int name="PlayCount">0</int>
+      <bool name="Looped">false</bool>
+    </Properties>
+  </Item>
+  <Item class="Sound">
+    <Properties>
+      <string name="Name">Step</string>
+      <Content name="SoundId"><url>rbxasset://sounds/SWITCH3.wav</url></Content>
+      <float name="Volume">0.6</float>
+      <int name="PlayCount">0</int>
+      <bool name="Looped">false</bool>
+    </Properties>
+  </Item>
+  <Item class="Sound">
+    <Properties>
+      <string name="Name">Land</string>
+      <Content name="SoundId"><url>rbxasset://sounds/collide.wav</url></Content>
+      <float name="Volume">0.6</float>
+      <int name="PlayCount">0</int>
+      <bool name="Looped">false</bool>
+    </Properties>
+  </Item>
+</roblox>
